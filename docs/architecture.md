@@ -1,53 +1,59 @@
 # Architecture
 
-[← agents.md](../agents.md) · [traits.md](traits.md) ·
-[providers.md](providers.md) · [roadmap.md](roadmap.md)
+[← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md) ·
+[traits.md](traits.md) · [providers.md](providers.md)
 
-## Current state
+## Current Implementation
 
-One private module `src/arxiv.rs` holds everything arXiv: HTTP call,
-XML models, error enum. `lib.rs` declares `mod arxiv;` privately and
-the re-exports are commented out; `main.rs` is dead code.
+The repository is currently a single Rust package. Its library has
+shared paper/search models, a `PaperSearcher` and `Requester`
+abstraction, arXiv and Crossref clients, mock helpers, and an arXiv
+PDF downloader. The CLI is a basic arXiv search command.
 
-Consequences:
-
-- No single interface: consumers would depend on arXiv types.
-- `ArxivClient` builds its own `reqwest::Client`; nothing is
-  injectable, so nothing is mockable.
-- Provider-specific types (`Feed`, `Entry`) would leak outward.
+Current code is a working prototype for validating provider mappings
+and test seams. It is not yet a multi-provider research orchestrator,
+PDF text parser, LLM review pipeline, persistent job service, or
+network API.
 
 ## Target
 
-One direction of dependencies: providers depend on traits, traits
-depend on models. Models and errors depend on nothing.
+The target is a Cargo workspace with separate crates for shared
+models, search coordination, external academic providers, paper
+parsing, review agents, job orchestration, CLI, and server/socket
+transports. Responsibilities and dependency rules are described in
+[workspace-plan.md](workspace-plan.md).
 
+The intended dependency direction is inward:
+
+```text
+paper-models <- paper-finder <- paper-providers
+paper-models <- paper-parsing <- paper-review
+paper-finder + paper-providers + paper-parsing + paper-review
+  -> paper-jobs -> paper-cli / paper-server
 ```
-src/
-  lib.rs           crate root, re-exports
-  models.rs        Paper, SearchQuery, PaperLink, sort enums
-  error.rs         Error shared by all providers
-  traits.rs        PaperSearcher, Requester
-  providers/
-    mod.rs
-    arxiv.rs       ArxivClient implements PaperSearcher
-    ...            future: crossref, semanticscholar, pubmed
-  main.rs          CLI over the traits
-```
 
-Rules:
+`paper-finder` defines the provider contract but does not depend on
+specific providers. The job/application layer assembles provider
+implementations. CLI and server are adapters over jobs, not locations
+for search, parsing, or agent logic.
 
-- Providers never expose native types across the crate boundary;
-  they convert to `Paper` / `SearchResults`.
-- Traits never name a provider.
-- `Requester` abstracts HTTP so providers can be tested without
-  network (see [testing.md](testing.md)).
-- `lib.rs` re-exports traits, models, errors, and providers.
+## Boundaries
 
-## Why traits
+- Provider response types stay inside `paper-providers`.
+- Provider-independent metadata and research results live in
+  `paper-models`.
+- Search orchestration and ranking belong to `paper-finder`.
+- PDF retrieval and text/reference extraction belong to
+  `paper-parsing`.
+- LLM planning, review, and synthesis belong to `paper-review`.
+- Job lifecycle and cross-crate pipeline composition belong to
+  `paper-jobs`.
+- CLI, REST, SSE, and WebSocket concerns belong to their adapter
+  crates.
 
-- Extensibility: a new source is one new file implementing
-  `PaperSearcher`; callers and the CLI do not change.
-- Separation of concerns: query building, HTTP, parsing, and model
-  mapping become separate steps.
-- Testability: mock `Requester` / `PaperSearcher` impls replace the
-  network in unit tests.
+## Migration
+
+The next work is extraction, not a feature rewrite: establish the
+workspace, move shared types and existing providers while retaining
+the current behavior, then add parsing, review, jobs, and transport
+crates incrementally. See [roadmap.md](roadmap.md).

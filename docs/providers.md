@@ -1,45 +1,48 @@
 # Providers
 
-[← agents.md](../agents.md) · [traits.md](traits.md) ·
-[testing.md](testing.md) · [roadmap.md](roadmap.md)
+[← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md) ·
+[traits.md](traits.md) · [testing.md](testing.md)
 
-## arXiv (implemented, needs reshaping)
+## Current Providers
 
-`src/arxiv.rs` exists; it must be reshaped to fit [traits.md](traits.md).
+The single-package prototype currently includes:
 
-- `ArxivClient::search` → `PaperSearcher::search`, mapping
-  `SearchQuery` to arXiv params (`search_query`, `max_results`,
-  `start`, `sortBy`, `sortOrder`).
-- `search_by_id`, `search_by_author`, `search_by_title`,
-  `search_by_category` become helpers building `SearchQuery` with
-  arXiv field prefixes (`au:`, `ti:`, `cat:`).
-- `Feed` / `Entry` / `Author` / `Link` stay private to the module;
-  convert to `Paper` at the boundary.
-- `SortBy` / `SortOrder` move to shared models.
+- **arXiv** — Atom search, ID/author/title/category helpers, and PDF
+  link metadata.
+- **Crossref** — works search, bibliographic metadata, DOI, and
+  available content links.
 
-Known issues to fix while reshaping:
+Both clients map provider responses to shared models and accept an
+injected `Requester`. The production requester uses `reqwest`; fixture
+tests use a mock requester.
 
-- The `API_URL` const says `https://` but `ArxivClient::new`
-  hardcodes `http://export.arxiv.org/api/query`.
-- `search_by_id` puts `id_list:` inside `search_query`; arXiv treats
-  `id_list` as its own request parameter. Verify and fix.
-- `use anyhow::Result;` is unused (`search` returns
-  `Result<Feed, ArxivError>`).
+## Target Provider Crate
 
-## Adding a provider
+During workspace extraction, provider implementations move to
+`paper-providers`. The `PaperSearcher` contract remains in
+`paper-finder`, and provider clients implement it. The finder
+coordinates supplied implementations without depending on provider
+types.
 
-1. Create `src/providers/<name>.rs`.
-2. Implement `PaperSearcher` for its client, using `Requester` for
-   HTTP.
-3. Convert native response types to `Paper`.
-4. Add fixture-based tests (see [testing.md](testing.md)).
-5. Re-export from `lib.rs`.
+Provider modules should:
 
-## Candidates
+- Keep native request/response structures private.
+- Map metadata and links to `paper-models`.
+- Surface network, API, and parse failures explicitly.
+- Respect provider pagination, rate limits, and attribution rules.
+- Use an injectable HTTP boundary for deterministic tests.
 
-- Crossref — DOI-centric, JSON, free API.
-- Semantic Scholar — graph API, JSON, rate limits.
-- PubMed (E-utilities) — biomedical, XML.
-- OpenAlex — JSON, broad coverage, polite pool.
+## Adding a Provider
 
-One at a time; each is one module plus fixtures.
+1. Add a module in `paper-providers`.
+2. Implement the `paper-finder` search contract.
+3. Map native results into shared paper/search models.
+4. Add small, representative response fixtures and tests.
+5. Add opt-in live tests only when useful; normal tests must not need
+   network access.
+6. Document credentials, quotas, attribution, and supported query
+   features.
+
+Planned candidates include Semantic Scholar, OpenAlex, and PubMed.
+Build and test each provider independently before wiring it into a
+research job configuration.

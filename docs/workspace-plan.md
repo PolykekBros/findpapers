@@ -1,0 +1,208 @@
+# Workspace Architecture and Plan
+
+[← agents.md](../agents.md) · [architecture.md](architecture.md) ·
+[roadmap.md](roadmap.md)
+
+The project is evolving from a single Rust crate into a workspace for
+paper discovery, parsing, and research review. Transport interfaces
+such as CLI and HTTP/WebSocket APIs remain separate applications.
+
+## Workspace Layout
+
+```text
+crates/
+  paper-models/       Shared domain types and errors
+  paper-finder/       Search coordination, deduplication, and ranking
+  paper-providers/    arXiv, Crossref, OpenAlex, and other API adapters
+  paper-parsing/      Downloading and parsing paper documents
+  paper-review/       LLM-backed planning, review, and synthesis
+  paper-jobs/         Pipeline, job state, storage, and progress events
+  paper-cli/          Command-line application
+  paper-server/       REST, SSE, and WebSocket application
+```
+
+The workspace root contains only workspace configuration and shared
+development settings. Each crate has its own manifest, tests, and
+public API.
+
+## Crate Responsibilities
+
+### `paper-models`
+
+Own provider-independent data types: `Paper`, `PaperIdentity`,
+`PaperLink`, `SearchQuery`, `SearchResults`, `ResearchBrief`,
+`LiteratureItem`, and review result types. It has no HTTP, database,
+PDF, or LLM dependencies.
+
+### `paper-finder`
+
+Own search abstractions and provider-independent search workflows:
+
+- `PaperSearcher` contract.
+- Search task orchestration across supplied providers.
+- Result normalization, deduplication, and deterministic ranking.
+- Pagination and provider failure handling.
+
+It accepts provider implementations through its interfaces; it does
+not construct or depend on specific API clients.
+
+### `paper-providers`
+
+Own academic API implementations. Each provider translates its native
+request and response formats to `paper-models` types. Initial
+implementations are arXiv and Crossref; planned additions include
+Semantic Scholar, OpenAlex, and PubMed.
+
+This crate implements the search contract from `paper-finder` and
+depends on `paper-models`. Provider-specific response structures stay
+private.
+
+### `paper-parsing`
+
+Own the main Rust API for obtaining and parsing paper documents:
+
+- PDF/document downloading.
+- PDF text extraction.
+- Section and reference extraction.
+- Parsed document models and parser errors.
+
+This is the public library surface for consumers that need to parse
+papers. It depends on `paper-models`, not on search providers. A
+provider or URL can be supplied as a paper link to its downloader.
+
+### `paper-review`
+
+Own LLM-backed research planning, paper review, coverage analysis,
+citation verification, and synthesis. It hides model-specific clients
+behind an `AgentBackend` interface and returns structured domain
+results rather than transport responses.
+
+### `paper-jobs`
+
+Own the reusable application pipeline and long-running job lifecycle:
+
+```text
+prompt -> research brief -> search -> deduplicate -> rank
+       -> download -> parse -> review -> verify -> synthesize
+```
+
+It assembles finder, provider, parsing, and review components and
+exposes status, cancellation, progress events, and artifacts without
+depending on a CLI or network server.
+
+### `paper-cli`
+
+Own terminal commands and human-readable output. It calls
+`paper-jobs`; it does not implement providers, parsing, or the research
+pipeline itself.
+
+### `paper-server`
+
+Own REST and Socket APIs. Start with REST plus SSE for job progress;
+add WebSockets if bidirectional streaming is needed. It translates
+transport DTOs to `paper-jobs` requests and must not expose provider
+native models.
+
+## Dependency Direction
+
+```text
+paper-cli ─────┐
+               ├──> paper-jobs
+paper-server ──┘       ├──> paper-finder ─────> paper-models
+                       ├──> paper-providers ──> paper-finder
+                       ├──> paper-parsing ────> paper-models
+                       └──> paper-review ──────> paper-parsing
+                                                 paper-models
+```
+
+More precisely:
+
+- `paper-finder` depends on `paper-models`.
+- `paper-providers` depends on `paper-models` and implements traits
+  declared by `paper-finder`.
+- `paper-parsing` depends on `paper-models`.
+- `paper-review` depends on `paper-models` and parsed-paper contracts
+  from `paper-parsing`.
+- `paper-jobs` assembles finder, provider, parsing, review, and models.
+- CLI and server depend on `paper-jobs`.
+
+The finder must not depend on provider implementations. This avoids
+cycles and lets callers inject any provider. Since async traits are
+not directly dyn-compatible, use a boxed-future or `async-trait`
+contract if runtime provider registration is needed.
+
+Domain crates do not depend on CLI, HTTP server, or socket types.
+Provider credentials and model keys stay in application configuration,
+never in shared models or API responses.
+
+## Job and Result Boundaries
+
+Represent progress as domain events such as status changes, search
+completion, paper download, parse completion, and job completion.
+`paper-server` maps those events to SSE or WebSocket messages, while
+`paper-cli` renders them to the terminal.
+
+A literature result should distinguish:
+
+- Provider metadata and identifiers.
+- Parsed text and references.
+- Ranking signals and relevance explanations.
+- Agent-generated summaries and review.
+- Verified citations and uncertainty.
+
+Every generated claim should point to paper evidence or be explicitly
+marked uncertain. Keep partial provider failures and warnings visible
+in the job result.
+
+## Paper Orchestra Integration
+
+Adapt Paper Orchestra's discovery and synthesis concepts, not its
+filesystem layout or Python-specific types:
+
+1. Convert its outline/search tasks into `ResearchBrief` and
+   `SearchTask` domain models.
+2. Produce verified literature items and citations through
+   `paper-jobs`.
+3. Let Paper Orchestra consume those outputs at its literature stage.
+4. Keep full paper writing and LaTeX generation optional and outside
+   the initial Rust search/review API.
+
+This keeps `paper-finder` and `paper-parsing` usable independently.
+
+## Migration Strategy
+
+Do not split all crates in one large change. Extract one boundary at a
+time while preserving the existing arXiv, Crossref, and mock tests.
+
+1. Convert the repository root to a Cargo workspace and move shared
+   types into `paper-models`.
+2. Extract provider contracts and implementations into
+   `paper-finder` and `paper-providers`.
+3. Create `paper-parsing` and move downloading behind its public API.
+4. Add `paper-review` with a mock backend before configuring a live
+   model provider.
+5. Add `paper-jobs` and exercise a fully mocked vertical pipeline.
+6. Move the current CLI into `paper-cli`.
+7. Add `paper-server` with REST and SSE; add sockets as a separate
+   adapter when needed.
+8. Integrate Paper Orchestra through stable request/result models.
+
+Each phase should preserve independent crate builds, fixture-based
+tests, and opt-in live API tests.
+
+## Workspace Manifest Sketch
+
+```toml
+[workspace]
+members = [
+  "crates/paper-models",
+  "crates/paper-finder",
+  "crates/paper-providers",
+  "crates/paper-parsing",
+  "crates/paper-review",
+  "crates/paper-jobs",
+  "crates/paper-cli",
+  "crates/paper-server",
+]
+resolver = "2"
+```

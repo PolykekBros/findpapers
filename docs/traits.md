@@ -1,15 +1,14 @@
-# Traits
+# Traits and Models
 
-[← agents.md](../agents.md) · [architecture.md](architecture.md) ·
-[testing.md](testing.md)
+[← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md) ·
+[architecture.md](architecture.md) · [testing.md](testing.md)
 
-Sketches below are the design target, not yet in the code. They use
-native `async fn` in traits (stable since Rust 1.75; crate is
-edition 2024).
+The current single-crate prototype already defines shared paper/search
+models, provider search, HTTP request, and paper download interfaces.
+During workspace extraction, these interfaces should move to the
+crates that own their behavior.
 
-## PaperSearcher
-
-The single interface for searching papers.
+## Current Search Contract
 
 ```rust
 pub trait PaperSearcher {
@@ -17,91 +16,51 @@ pub trait PaperSearcher {
 }
 ```
 
-- `SearchQuery` is provider-agnostic.
-- `SearchResults` holds `Vec<Paper>` plus pagination info
-  (`total_results`, `start`, `items_per_page`).
-- Providers translate their native query syntax internally; arXiv's
-  `ti:` / `au:` / `cat:` prefixes are an arXiv detail.
-- `async fn` traits are not dyn-compatible: use generics
-  (`impl PaperSearcher`) or box the future if dynamic dispatch is
-  ever needed.
+`SearchQuery` is provider-independent. Provider clients translate it
+to native query syntax and return shared `Paper` values with
+pagination metadata.
 
-## Requester
-
-HTTP abstraction so providers can be tested without network.
+## Current Request and Download Contracts
 
 ```rust
 pub trait Requester {
     async fn get(&self, url: &Url) -> Result<String>;
-}
-```
-
-- Production impl wraps `reqwest::Client`.
-- Test impl returns canned bodies (see [testing.md](testing.md)).
-- Providers take a `Requester` instead of building their own client.
-
-## Models
-
-```rust
-pub struct SearchQuery {
-    pub text: String,
-    pub max_results: Option<usize>,
-    pub start: Option<usize>,
-    pub sort: Option<(SortBy, SortOrder)>,
+    async fn get_bytes(&self, url: &Url) -> Result<Vec<u8>>;
 }
 
-pub struct Paper {
-    pub id: String,
-    pub title: String,
-    pub authors: Vec<String>,
-    pub summary: String,
-    pub published: String,
-    pub doi: Option<String>,
-    pub links: Vec<PaperLink>,
-}
-
-pub struct PaperLink {
-    pub rel: PaperLinkRel, // Pdf, Abstract, Doi, Other
-    pub href: String,
-}
-```
-
-Notes:
-
-- `SortBy` / `SortOrder` move out of `arxiv.rs` into shared models;
-  arXiv's `relevance | lastUpdatedDate | submittedDate` maps onto
-  them.
-- `Paper.id` keeps the provider-native identifier (arXiv id or URL).
-
-## Error
-
-```rust
-#[derive(Debug, Error)]
-pub enum Error {
-    #[error("network: {0}")]
-    Network(#[from] reqwest::Error),
-    #[error("parse: {0}")]
-    Parse(String),
-    #[error("api: {0}")]
-    Api(String),
-}
-```
-
-Providers map native errors (e.g. `ArxivError`) into `Error` at the
-boundary, or keep theirs and implement `From`.
-
-## Downloading
-
-The crate targets paper downloading as well as search. Add when
-needed:
-
-```rust
 pub trait PaperDownloader {
     async fn download(&self, paper: &Paper) -> Result<Vec<u8>>;
 }
 ```
 
-arXiv lists PDF links among an entry's `link` elements (type
-`application/pdf`); the downloader picks the PDF href from
-`Paper.links`. The current `Link` model does not capture `type`, so
-that must be added first (see [roadmap.md](roadmap.md)).
+`ReqwestRequester` is the production HTTP implementation; test mocks
+return fixture content. arXiv implements `PaperDownloader` and selects
+a link marked as PDF.
+
+## Current Models
+
+`Paper` contains provider identity, bibliographic fields, and links.
+`PaperLink` includes relation, URL, content type, and title. `SearchResults`
+contains papers plus total count and page information. See
+`src/models.rs` for the concrete current definitions.
+
+## Target Ownership
+
+- `paper-models`: provider-independent domain models and shared errors.
+- `paper-finder`: `PaperSearcher` and search coordination interfaces.
+- `paper-providers`: implementations of provider search contracts.
+- `paper-parsing`: download, text extraction, and parsed-paper
+  contracts.
+- `paper-review`: agent backend and structured review interfaces.
+- `paper-jobs`: pipeline and job lifecycle interfaces.
+
+Avoid putting provider-specific details in shared models. Keep
+transport DTOs in `paper-server`, not domain crates.
+
+## Async Trait Dispatch
+
+Native async methods in traits are supported by this crate's Rust
+edition, but such traits are not directly dyn-compatible. Use generic
+composition by default. If applications need runtime registration of
+arbitrary providers, select a boxed-future or `async-trait` contract
+when extracting the provider interface.

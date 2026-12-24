@@ -1,46 +1,57 @@
 # findpapers
 
-Bare-bones Rust crate for searching papers through public academic
-APIs. Goal: one Rust interface for searching (and later downloading)
-papers, where new sources are added by implementing traits.
+Rust project for paper discovery and research review. The current
+single-crate implementation is a prototype; the target is a workspace
+with explicit crate boundaries. See [docs/workspace-plan.md](docs/workspace-plan.md).
 
-## Status
+## Current Status
 
-- `src/arxiv.rs` — `ArxivClient` against the arXiv API (search,
-  search by id/author/title/category). Not wired up: `lib.rs` keeps
-  the module private and `main.rs` is commented out.
-- No trait abstraction yet; the client is arXiv-specific and builds
-  its own `reqwest::Client`, so nothing is injectable or mockable.
-- Tests hit the live arXiv API.
+- `src/arxiv.rs` — arXiv search and PDF download.
+- `src/providers/crossref.rs` — Crossref works search.
+- Shared models, errors, search/downloader traits, and injectable
+  requester are re-exported from the library.
+- `src/main.rs` — basic CLI search; it does not download papers or
+  orchestrate a literature review yet.
+- Fixture tests use mocks. Live arXiv and Crossref tests are ignored
+  by default.
 
-What needs to be done is tracked in [docs/roadmap.md](docs/roadmap.md).
+## Current Layout
 
-## Layout
-
-```
+```text
 src/
-  main.rs     CLI entry point (commented out)
-  lib.rs      crate root (module private for now)
-  arxiv.rs    arXiv API client + XML models
-docs/         project documentation
+  main.rs
+  lib.rs
+  models.rs
+  error.rs
+  traits.rs
+  testing.rs
+  arxiv.rs
+  providers/
+    crossref.rs
+tests/
+  fixtures/
+docs/
 ```
 
-## Docs
+## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — current vs target
-  architecture and module layout.
-- [docs/traits.md](docs/traits.md) — trait design: `PaperSearcher`,
-  `Requester`, shared models, errors.
-- [docs/providers.md](docs/providers.md) — arXiv mapping and the
-  recipe for adding a new provider.
-- [docs/testing.md](docs/testing.md) — mock-based testing strategy.
-- [docs/roadmap.md](docs/roadmap.md) — prioritized TODO.
+- [docs/workspace-plan.md](docs/workspace-plan.md) — proposed crate
+  boundaries, dependency rules, and migration.
+- [docs/architecture.md](docs/architecture.md) — current and target
+  architecture summary.
+- [docs/traits.md](docs/traits.md) — current contracts and future
+  ownership.
+- [docs/providers.md](docs/providers.md) — current providers and
+  provider addition recipe.
+- [docs/testing.md](docs/testing.md) — fixture and mock strategy.
+- [docs/roadmap.md](docs/roadmap.md) — next implementation phases.
 
-## Build
+## Build and Tests
 
 ```sh
 cargo build
 cargo test
+cargo test -- --ignored # optional live provider tests
 ```
 
-Tests currently require network access to `export.arxiv.org`.
+Normal tests do not require network access.

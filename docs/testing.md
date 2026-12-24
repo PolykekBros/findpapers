@@ -1,48 +1,40 @@
 # Testing
 
-[← agents.md](../agents.md) · [traits.md](traits.md) ·
-[providers.md](providers.md)
+[← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md) ·
+[traits.md](traits.md) · [providers.md](providers.md)
 
-Goal: unit tests never touch the network.
+Tests should be deterministic by default. Live provider and model
+tests are opt-in and must never be required by the normal test suite.
 
-## Mock Requester
+## Current Prototype Tests
 
-A test impl of `Requester` returns canned bodies:
+- `MockRequester` returns canned response bodies and records requested
+  URLs.
+- `MockPaperSearcher` returns a fixed `SearchResults` for consumer
+  tests.
+- arXiv Atom and Crossref JSON responses live under `tests/fixtures/`.
+- Live provider tests carry `#[ignore]`.
 
-```rust
-struct MockRequester {
-    body: String,
-}
+Run the normal suite with `cargo test`. Run live tests explicitly with
+`cargo test -- --ignored`, understanding that this requires network
+access.
 
-impl MockRequester {
-    fn new(body: impl Into<String>) -> Self {
-        Self { body: body.into() }
-    }
-}
-```
+## Workspace Test Placement
 
-Providers built on `Requester` can then be tested deterministically:
-feed a fixture body, assert the parsed `SearchResults`.
+When crates are extracted:
 
-## Fixtures
+- Provider mapping and query-parameter tests live with
+  `paper-providers`, using small fixtures.
+- Deduplication, ranking, pagination, and provider-failure behavior
+  live with `paper-finder`.
+- Download and parser tests live with `paper-parsing`; use small
+  licensed or synthetic documents.
+- Agent prompt/output schema tests use a mock backend in
+  `paper-review`.
+- Pipeline tests in `paper-jobs` inject mock finder, parser, and
+  reviewer components.
+- CLI/server tests exercise their adapters without live external
+  providers or model credentials.
 
-- Store sample API responses under `tests/fixtures/`.
-- arXiv: save one real Atom feed per query shape used in tests.
-- Keep fixtures small (trim to a few entries) but structurally
-  complete.
-
-## Mock PaperSearcher
-
-`MockPaperSearcher` returns a fixed `SearchResults`. Use it to test
-consumers (CLI, future aggregation) without any provider.
-
-## Live tests
-
-The current `#[tokio::test]`s in `arxiv.rs` hit the real API. Move
-them:
-
-- to `tests/integration_arxiv.rs`, or
-- keep in-module behind `#[ignore]` or a `live-tests` feature.
-
-CI runs only mock tests; live tests run on demand
-(`cargo test -- --ignored`).
+Test failure paths, partial results, and metadata conflicts as well as
+successful mappings. Do not mask errors with empty/default results.

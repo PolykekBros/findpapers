@@ -1,43 +1,75 @@
 # Roadmap
 
-[← agents.md](../agents.md)
+[← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md)
 
-Prioritized; P0 blocks the rest.
+The initial single-crate milestones are complete: shared search API,
+arXiv and Crossref providers, mocks and fixture tests, and arXiv PDF
+download. The next milestone is a workspace migration that preserves
+those behaviors. See [workspace-plan.md](workspace-plan.md) for
+crate responsibilities and dependency direction.
 
-## P0 — wire up the crate
+## Phase 1 — Workspace Foundations
 
-- [x] `lib.rs`: make modules public, re-export traits/models.
-- [x] Define shared models (`Paper`, `SearchQuery`, `PaperLink`,
-      sort enums) and `Error` (see [traits.md](traits.md)).
-- [x] Define `PaperSearcher` and `Requester` traits.
-- [x] Refactor `ArxivClient` to implement `PaperSearcher`; inject a
-      `Requester` instead of building `reqwest::Client`.
-- [x] Fix `http` → `https` base URL; drop or use the unused
-      `API_URL` const.
-- [x] Verify `search_by_id`: `id_list` is a separate arXiv request
-      parameter, not a `search_query` prefix.
-- [x] `main.rs`: restore the CLI using the traits.
+- [ ] Convert the root manifest to a Cargo workspace.
+- [ ] Extract `paper-models`.
+- [ ] Create `paper-finder` and move provider-independent search
+      contracts and orchestration there.
+- [ ] Create `paper-providers`; move arXiv and Crossref there.
+- [ ] Preserve fixture-based tests and ignored live tests.
 
-## P1 — testing
+## Phase 2 — Paper Parsing
 
-- [x] `MockRequester` + fixture-based tests (see
-      [testing.md](testing.md)).
-- [x] Gate live arXiv tests behind `#[ignore]` or a feature.
-- [x] `MockPaperSearcher` for consumer tests.
+- [ ] Create `paper-parsing` as the public Rust API for download and
+      parsing.
+- [ ] Add PDF text extraction and structured parsed-paper output.
+- [ ] Extract sections and references where possible.
+- [ ] Add parser fixtures and tests for malformed or text-poor PDFs.
 
-## P2 — downloading
+## Phase 3 — Search Intelligence
 
-- [x] Capture link `type` / `title` attributes in `Link` so PDF
-      links are identifiable.
-- [x] `PaperDownloader` trait + arXiv PDF implementation.
+- [ ] Add Semantic Scholar and OpenAlex providers.
+- [ ] Add pagination and provider-aware rate limiting.
+- [ ] Deduplicate by DOI and stable provider identifiers, with
+      conservative title/year matching as fallback.
+- [ ] Add deterministic ranking and date-cutoff filtering.
 
-## P3 — more providers
+## Phase 4 — Review Agents
 
-- [x] One new provider end to end (candidate: Crossref), proving the
-      recipe in [providers.md](providers.md).
+- [ ] Create `paper-review` and a provider-independent
+      `AgentBackend`.
+- [ ] Plan structured search tasks from natural-language prompts.
+- [ ] Summarize papers and compare themes/findings.
+- [ ] Identify coverage gaps and verify citations.
+- [ ] Require structured outputs and record uncertainty.
+
+## Phase 5 — Research Jobs
+
+- [ ] Create `paper-jobs` to compose finding, parsing, and review.
+- [ ] Add job status, progress events, cancellation, and partial
+      failure reporting.
+- [ ] Start with SQLite job state and filesystem artifacts.
+- [ ] Add end-to-end tests with mocked providers, parser, and agent.
+
+## Phase 6 — Interfaces
+
+- [ ] Move the existing CLI into `paper-cli` and expose search,
+      download, and research commands.
+- [ ] Create `paper-server` with REST job endpoints.
+- [ ] Stream progress with SSE; add WebSockets only if bidirectional
+      interaction is needed.
+- [ ] Add authentication and limits before exposing a server.
+
+## Phase 7 — Paper Orchestra
+
+- [ ] Adapt outline queries to the `ResearchBrief` model.
+- [ ] Feed verified literature and citations into the literature
+      stage.
+- [ ] Keep paper writing and LaTeX generation optional and separate
+      from the core research API.
 
 ## Later
 
-- Pagination helper (`next_page`).
-- Rate limiting / retry policy per provider.
-- Caching.
+- Persistent caching and job recovery.
+- Retry policies, provider quotas, and cost tracking.
+- Additional providers and document formats.
+- Human approval steps and a web/chat client.
