@@ -16,6 +16,7 @@ crates/
   paper-providers/    arXiv, Crossref, Semantic Scholar, OpenAlex, and others
   paper-parsing/      Downloading and parsing paper documents
   paper-review/       LLM-backed planning, review, and synthesis
+  paper-agent/        OpenAI-compatible live model backend
   paper-jobs/         Pipeline, job state, storage, and progress events
   paper-cli/          Command-line application
   paper-server/       REST/SSE adapter and server lifecycle helper
@@ -30,7 +31,8 @@ public API.
 The workspace foundations, paper parsing, search intelligence,
 review-agent interface, research jobs, and interfaces phases are complete:
 `paper-models`, `paper-finder`, `paper-providers`, `paper-parsing`,
-`paper-review`, `paper-jobs`, `paper-cli`, and `paper-server` exist.
+`paper-review`, `paper-agent`, `paper-jobs`, `paper-cli`, and
+`paper-server` exist.
 The finder invokes
 registered providers and returns a separate success or error for each,
 so one provider failure does not discard other outcomes. Its ranked search
@@ -43,7 +45,8 @@ the provider crate. The CLI remains the default member, preserving
 and remote research-job commands. `paper-review` defines a typed
 `AgentBackend` and validates structured plans, evidence-backed paper
 reviews, literature synthesis, uncertainties, and citation matches
-against the supplied paper set. No live model provider is configured.
+against the supplied paper set. `paper-agent` implements the backend
+using an OpenAI-compatible API and strict typed JSON decoding.
 `paper-jobs` composes those APIs behind an asynchronous job service,
 persists job states, events, failures, and artifact references in
 SQLite, stores generated files on disk, and supports cancellation at
@@ -51,12 +54,12 @@ pipeline checkpoints. Its vertical tests use mocked components.
 `paper-cli` searches and downloads arXiv papers and can submit/wait for
 research jobs on a configured server. `paper-server` exposes REST
 endpoints for job creation, status, cancellation, and artifacts, plus
-SSE job events. It requires a bearer key and enforces a global request
-rate, prompt-size cap, active-job cap, and concurrent SSE-stream cap.
-The server is an injected library adapter: an embedding application
-supplies the job service and agent backend; there is no default
-live-model executable. Terminate TLS at a trusted reverse proxy before
-exposing it beyond a trusted network.
+SSE job events. It requires a bearer key and enforces a global request rate, prompt-size cap,
+active-job cap, and concurrent SSE-stream cap. It includes a runnable
+binary that assembles the providers, PDF parser, review backend, and
+job service; embedding applications can still use the library adapter.
+The `.env` file is optional and is never committed. Terminate TLS at a
+trusted reverse proxy before exposing the API beyond a trusted network.
 
 `paper-parsing` owns `PaperDownloader`, injectable PDF fetching, PDF
 text extraction, best-effort common section detection, and extraction
@@ -117,6 +120,14 @@ matching, and synthesis. It hides model-specific clients behind an
 results rather than transport responses. Citation matches are limited
 to the supplied corpus and must retain uncertainty when unresolved.
 
+### `paper-agent`
+
+Own the live OpenAI-compatible chat-completions client implementing
+`paper-review::AgentBackend`. It reads model credentials and options
+from process environment variables; the server executable optionally
+loads them from the workspace-root `.env`. This crate never places
+credentials in domain models or responses.
+
 ### `paper-jobs`
 
 Own the reusable application pipeline and long-running job lifecycle:
@@ -154,6 +165,7 @@ paper-cli ──> paper-providers ──> paper-finder ──> paper-models
                                   ├──> paper-finder
                                   ├──> paper-parsing
                                   └──> paper-review ──> paper-parsing
+paper-server ──> paper-agent ──> paper-review
 ```
 
 More precisely:
@@ -170,8 +182,9 @@ currently defined in the finder crate.
   application injects provider implementations into `paper-finder`.
 - `paper-cli` uses providers and parsing for local search/download, and
   talks to `paper-server` over HTTP for remote research jobs.
-- `paper-server` adapts REST/SSE requests to `paper-jobs`; it does not
-  construct providers or agent backends.
+- `paper-agent` implements the `paper-review` backend contract.
+- `paper-server` adapts REST/SSE requests to `paper-jobs` and its
+  runnable binary wires the default providers and live model backend.
 
 The finder must not depend on provider implementations. This avoids
 cycles and lets callers inject any provider. Since async traits are
@@ -201,20 +214,20 @@ Every generated claim should point to paper evidence or be explicitly
 marked uncertain. Keep partial provider failures and warnings visible
 in the job result.
 
-## Paper Orchestra Integration
+## External Client Integration
 
-Adapt Paper Orchestra's discovery and synthesis concepts, not its
-filesystem layout or Python-specific types:
+Paper Orchestra is a design reference only; it is not imported,
+modified, or run by this project. External applications (including a
+separate Telegram bot) use the REST/SSE API:
 
-1. Convert its outline/search tasks into `ResearchBrief` and
-   `SearchTask` domain models.
-2. Produce verified literature items and citations through
-   `paper-jobs`.
-3. Let Paper Orchestra consume those outputs at its literature stage.
-4. Keep full paper writing and LaTeX generation optional and outside
-   the initial Rust search/review API.
+1. Configure model access and the API bearer token with environment
+   variables or the root `.env` file.
+2. Submit a natural-language prompt to `POST /jobs`.
+3. Poll `GET /jobs/{id}` or subscribe to `GET /jobs/{id}/events`.
+4. Download the research brief, search results, parsed text, and review
+   report through the artifact endpoints.
 
-This keeps `paper-finder` and `paper-parsing` usable independently.
+Full paper writing and LaTeX generation remain outside this API.
 
 ## Migration Strategy
 

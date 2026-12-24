@@ -58,13 +58,17 @@ and dependency direction.
       interaction is needed.
 - [x] Add authentication and limits before exposing a server.
 
-## Phase 7 — Paper Orchestra
+## Phase 7 — Agent-backed Research API
 
-- [ ] Adapt outline queries to the `ResearchBrief` model.
-- [ ] Feed verified literature and citations into the literature
-      stage.
-- [ ] Keep paper writing and LaTeX generation optional and separate
-      from the core research API.
+- [x] Add an OpenAI-compatible `AgentBackend` in its own `paper-agent`
+      crate; keep model-specific HTTP out of `paper-review`.
+- [x] Load model and server configuration from environment variables
+      with optional root `.env` support.
+- [x] Add a runnable `paper-server` application that assembles academic
+      providers, parsing, review, and job services for external clients.
+- [x] Keep Paper Orchestra and manuscript/LaTeX generation outside the
+      runtime; clients such as a separate Telegram bot use the REST/SSE
+      API.
 
 ## Later
 

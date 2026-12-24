@@ -1,0 +1,521 @@
+use paper_models::{CitationVerification, LiteratureSynthesis, PaperReview, ResearchBrief};
+use paper_parsing::ParsedPaper;
+use paper_review::{AgentBackend, AgentFuture, ReviewError};
+use reqwest::{Client, Url};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::{env, time::Duration};
+use thiserror::Error;
+
+const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
+const DEFAULT_MODEL: &str = "gpt-4o-mini";
+const DEFAULT_TIMEOUT_SECONDS: u64 = 600;
+const DEFAULT_MAX_TOKENS: u32 = 8_192;
+const MAX_PAPER_TEXT_CHARS: usize = 100_000;
+
+#[derive(Debug, Error)]
+pub enum AgentConfigError {
+    #[error("{0} must be set")]
+    MissingEnvironmentVariable(&'static str),
+    #[error("invalid {name}: {reason}")]
+    InvalidValue { name: &'static str, reason: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenAiConfig {
+    pub api_key: String,
+    pub base_url: String,
+    pub model: String,
+    pub timeout: Duration,
+    pub max_tokens: u32,
+}
+
+impl OpenAiConfig {
+    pub fn from_env() -> Result<Self, AgentConfigError> {
+        let api_key = env::var("OPENAI_API_KEY")
+            .ok()
+            .filter(|value| !value.trim().is_empty() && value.trim() == value)
+            .ok_or(AgentConfigError::MissingEnvironmentVariable(
+                "OPENAI_API_KEY",
+            ))?;
+        let base_url = env::var("OPENAI_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.into());
+        let model = env::var("OPENAI_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
+        let timeout_seconds = parse_env_u64("OPENAI_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)?;
+        let max_tokens = parse_env_u32("OPENAI_MAX_TOKENS", DEFAULT_MAX_TOKENS)?;
+        if model.trim().is_empty() || model.trim() != model {
+            return Err(AgentConfigError::InvalidValue {
+                name: "OPENAI_MODEL",
+                reason: "must not be empty".to_string(),
+            });
+        }
+        Ok(Self {
+            api_key,
+            base_url,
+            model,
+            timeout: Duration::from_secs(timeout_seconds),
+            max_tokens,
+        })
+    }
+}
+
+pub struct OpenAiAgentBackend {
+    client: Client,
+    api_key: String,
+    endpoint: Url,
+    model: String,
+    max_tokens: u32,
+}
+
+impl OpenAiAgentBackend {
+    pub fn new(config: OpenAiConfig) -> Result<Self, AgentConfigError> {
+        if config.api_key.trim().is_empty() || config.api_key.trim() != config.api_key {
+            return Err(AgentConfigError::InvalidValue {
+                name: "OPENAI_API_KEY",
+                reason: "must not be empty or contain surrounding whitespace".to_string(),
+            });
+        }
+        if config.model.trim().is_empty() || config.model.trim() != config.model {
+            return Err(AgentConfigError::InvalidValue {
+                name: "OPENAI_MODEL",
+                reason: "must not be empty or contain surrounding whitespace".to_string(),
+            });
+        }
+        if config.timeout.is_zero() {
+            return Err(AgentConfigError::InvalidValue {
+                name: "OPENAI_TIMEOUT_SECONDS",
+                reason: "must be greater than zero".to_string(),
+            });
+        }
+        if config.max_tokens == 0 {
+            return Err(AgentConfigError::InvalidValue {
+                name: "OPENAI_MAX_TOKENS",
+                reason: "must be greater than zero".to_string(),
+            });
+        }
+        let endpoint = completion_endpoint(&config.base_url)?;
+        let client = Client::builder()
+            .timeout(config.timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|error| AgentConfigError::InvalidValue {
+                name: "OPENAI_TIMEOUT_SECONDS",
+                reason: error.to_string(),
+            })?;
+        Ok(Self {
+            client,
+            api_key: config.api_key,
+            endpoint,
+            model: config.model,
+            max_tokens: config.max_tokens,
+        })
+    }
+
+    async fn generate<T: DeserializeOwned>(
+        &self,
+        system_prompt: &str,
+        input: &impl Serialize,
+    ) -> paper_review::Result<T> {
+        let input = serde_json::to_string(input).map_err(|error| {
+            ReviewError::Backend(format!("could not encode model input: {error}"))
+        })?;
+        let request = ChatCompletionRequest {
+            model: &self.model,
+            max_tokens: self.max_tokens,
+            messages: [
+                ChatMessage {
+                    role: "system",
+                    content: system_prompt,
+                },
+                ChatMessage {
+                    role: "user",
+                    content: &input,
+                },
+            ],
+            response_format: ResponseFormat {
+                format_type: "json_object",
+            },
+        };
+        let response = self
+            .client
+            .post(self.endpoint.clone())
+            .bearer_auth(&self.api_key)
+            .json(&request)
+            .send()
+            .await
+            .map_err(|error| ReviewError::Backend(format!("model request failed: {error}")))?;
+        let status = response.status();
+        let body = response.text().await.map_err(|error| {
+            ReviewError::Backend(format!("could not read model response: {error}"))
+        })?;
+        if !status.is_success() {
+            return Err(ReviewError::Backend(format!(
+                "model API returned HTTP {status}: {}",
+                truncate(&body, 2_000)
+            )));
+        }
+        let completion: ChatCompletionResponse = serde_json::from_str(&body).map_err(|error| {
+            ReviewError::Backend(format!("invalid model API response: {error}"))
+        })?;
+        let content = completion
+            .choices
+            .first()
+            .and_then(|choice| choice.message.content.as_deref())
+            .filter(|content| !content.trim().is_empty())
+            .ok_or_else(|| ReviewError::Backend("model returned no JSON content".to_string()))?;
+        serde_json::from_str(content).map_err(|error| {
+            ReviewError::Backend(format!("invalid structured model output: {error}"))
+        })
+    }
+}
+
+impl AgentBackend for OpenAiAgentBackend {
+    fn plan<'a>(&'a self, prompt: &'a str) -> AgentFuture<'a, ResearchBrief> {
+        Box::pin(async move {
+            self.generate(
+                "Plan a literature research job. Return one JSON object matching ResearchBrief: \
+                 objective, search_tasks (query, purpose, key_concepts, published_since, max_results), \
+                 inclusion_criteria, exclusion_criteria, uncertainties. published_since must be null \
+                 or an object with year and optional month/day numeric fields. Create 3-8 concise, \
+                 searchable tasks, request 5-10 results per task, and explicitly record uncertainties.",
+                &serde_json::json!({ "research_request": prompt }),
+            )
+            .await
+        })
+    }
+
+    fn review_paper<'a>(&'a self, paper: &'a ParsedPaper) -> AgentFuture<'a, PaperReview> {
+        Box::pin(async move {
+            let text = truncate(&paper.text, MAX_PAPER_TEXT_CHARS);
+            self.generate(
+                "Review this paper using only the supplied text. Return one JSON object matching \
+                 PaperReview: paper_id, summary, methods, findings, limitations, uncertainties. \
+                 Each claim has statement, evidence, confidence_percent (0-100), and uncertainty \
+                 (string or null). Evidence must contain an exact quote copied from the supplied \
+                 paper text, the matching paper_id, and an optional section title. Do not invent \
+                 evidence. Any section value must exactly match a supplied section title. If evidence \
+                 is insufficient, state that in uncertainty.",
+                &serde_json::json!({
+                    "paper_id": paper.paper.id,
+                    "title": paper.paper.title,
+                    "authors": paper.paper.authors,
+                    "published": paper.paper.published,
+                    "abstract": paper.paper.summary,
+                    "text": text,
+                    "text_was_truncated": text.len() < paper.text.len(),
+                    "sections": paper.sections.iter().map(|section| &section.title)
+                        .collect::<Vec<_>>(),
+                }),
+            )
+            .await
+        })
+    }
+
+    fn synthesize<'a>(
+        &'a self,
+        brief: &'a ResearchBrief,
+        reviews: &'a [PaperReview],
+    ) -> AgentFuture<'a, LiteratureSynthesis> {
+        Box::pin(async move {
+            self.generate(
+                "Synthesize the supplied, evidence-grounded paper reviews. Return one JSON object \
+                 matching LiteratureSynthesis: themes, agreements, disagreements, coverage_gaps, \
+                 uncertainties. Claims use statement, evidence, confidence_percent, and uncertainty. \
+                 Evidence must reuse exact quotes and paper IDs from the supplied reviews. Do not \
+                 create new evidence or claims that exceed the input reviews.",
+                &serde_json::json!({ "research_brief": brief, "paper_reviews": reviews }),
+            )
+            .await
+        })
+    }
+
+    fn verify_citations<'a>(
+        &'a self,
+        papers: &'a [ParsedPaper],
+    ) -> AgentFuture<'a, Vec<CitationVerification>> {
+        Box::pin(async move {
+            let sources = papers
+                .iter()
+                .map(|paper| {
+                    serde_json::json!({
+                        "paper_id": paper.paper.id,
+                        "title": paper.paper.title,
+                        "references": paper.references.iter().map(|reference| {
+                            serde_json::json!({
+                                "label": reference.label,
+                                "text": reference.text,
+                            })
+                        }).collect::<Vec<_>>(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            let catalog = papers
+                .iter()
+                .map(|paper| {
+                    serde_json::json!({
+                        "paper_id": paper.paper.id,
+                        "title": paper.paper.title,
+                        "authors": paper.paper.authors,
+                        "published": paper.paper.published,
+                        "doi": paper.paper.doi,
+                    })
+                })
+                .collect::<Vec<_>>();
+            let result: CitationVerificationOutput = self
+                .generate(
+                "Verify every extracted reference against the supplied paper catalog. Return a JSON \
+                 object with a citations array of CitationVerification objects with source_paper_id, reference_label, \
+                 reference_text copied exactly, status (matched, unmatched, or ambiguous), \
+                 matched_paper_id, candidate_paper_ids, confidence_percent, and uncertainty. \
+                 Return exactly one item per supplied reference. A matched result names one catalog \
+                 paper and has no candidates. An unmatched result has no match/candidates and \
+                 explains uncertainty. An ambiguous result names at least two catalog candidates.",
+                &serde_json::json!({ "sources": sources, "paper_catalog": catalog }),
+            )
+            .await?;
+            Ok(result.citations)
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct CitationVerificationOutput {
+    citations: Vec<CitationVerification>,
+}
+
+#[derive(Serialize)]
+struct ChatCompletionRequest<'a> {
+    model: &'a str,
+    max_tokens: u32,
+    messages: [ChatMessage<'a>; 2],
+    response_format: ResponseFormat<'a>,
+}
+
+#[derive(Serialize)]
+struct ChatMessage<'a> {
+    role: &'a str,
+    content: &'a str,
+}
+
+#[derive(Serialize)]
+struct ResponseFormat<'a> {
+    #[serde(rename = "type")]
+    format_type: &'a str,
+}
+
+#[derive(Deserialize)]
+struct ChatCompletionResponse {
+    choices: Vec<ChatChoice>,
+}
+
+#[derive(Deserialize)]
+struct ChatChoice {
+    message: ChatResponseMessage,
+}
+
+#[derive(Deserialize)]
+struct ChatResponseMessage {
+    content: Option<String>,
+}
+
+fn completion_endpoint(base_url: &str) -> Result<Url, AgentConfigError> {
+    let mut url = Url::parse(base_url).map_err(|error| AgentConfigError::InvalidValue {
+        name: "OPENAI_BASE_URL",
+        reason: error.to_string(),
+    })?;
+    let local_http_host = url.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback())
+    });
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || (url.scheme() == "http" && !local_http_host)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(AgentConfigError::InvalidValue {
+            name: "OPENAI_BASE_URL",
+            reason: "must be an HTTP(S) base URL without credentials, query, or fragment"
+                .to_string(),
+        });
+    }
+    let path = format!("{}/chat/completions", url.path().trim_end_matches('/'));
+    url.set_path(&path);
+    Ok(url)
+}
+
+fn parse_env_u64(name: &'static str, default: u64) -> Result<u64, AgentConfigError> {
+    let Ok(value) = env::var(name) else {
+        return Ok(default);
+    };
+    let parsed = value
+        .parse::<u64>()
+        .map_err(|error| AgentConfigError::InvalidValue {
+            name,
+            reason: error.to_string(),
+        })?;
+    if parsed == 0 {
+        return Err(AgentConfigError::InvalidValue {
+            name,
+            reason: "must be greater than zero".to_string(),
+        });
+    }
+    Ok(parsed)
+}
+
+fn parse_env_u32(name: &'static str, default: u32) -> Result<u32, AgentConfigError> {
+    let Ok(value) = env::var(name) else {
+        return Ok(default);
+    };
+    let parsed = value
+        .parse::<u32>()
+        .map_err(|error| AgentConfigError::InvalidValue {
+            name,
+            reason: error.to_string(),
+        })?;
+    if parsed == 0 {
+        return Err(AgentConfigError::InvalidValue {
+            name,
+            reason: "must be greater than zero".to_string(),
+        });
+    }
+    Ok(parsed)
+}
+
+fn truncate(value: &str, max_chars: usize) -> String {
+    let mut chars = value.chars();
+    let truncated = chars.by_ref().take(max_chars).collect::<String>();
+    if chars.next().is_some() {
+        format!("{truncated}\n[Paper text truncated to {max_chars} characters]")
+    } else {
+        truncated
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
+    use serde_json::Value;
+    use tokio::net::TcpListener;
+
+    async fn completion(
+        State(expected): State<&'static str>,
+        headers: HeaderMap,
+        Json(request): Json<Value>,
+    ) -> Json<Value> {
+        assert_eq!(
+            headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok()),
+            Some("Bearer test-provider-key")
+        );
+        assert_eq!(request["model"], "test-model");
+        assert_eq!(request["response_format"]["type"], "json_object");
+        assert!(
+            request["messages"][1]["content"]
+                .as_str()
+                .unwrap()
+                .contains(expected)
+        );
+        Json(serde_json::json!({
+            "choices": [{
+                "message": {
+                    "content": serde_json::json!({
+                        "objective": "test objective",
+                        "search_tasks": [{
+                            "query": "test query",
+                            "purpose": "test purpose",
+                            "key_concepts": [],
+                            "published_since": null,
+                            "max_results": 3
+                        }],
+                        "inclusion_criteria": [],
+                        "exclusion_criteria": [],
+                        "uncertainties": []
+                    }).to_string()
+                }
+            }]
+        }))
+    }
+
+    #[test]
+    fn builds_openai_compatible_completion_url() {
+        assert_eq!(
+            completion_endpoint("https://example.test/v1")
+                .unwrap()
+                .as_str(),
+            "https://example.test/v1/chat/completions"
+        );
+        assert_eq!(
+            completion_endpoint("https://example.test/")
+                .unwrap()
+                .as_str(),
+            "https://example.test/chat/completions"
+        );
+    }
+
+    #[test]
+    fn rejects_base_urls_with_embedded_credentials_or_non_http_schemes() {
+        assert!(completion_endpoint("https://user:pass@example.test/v1").is_err());
+        assert!(completion_endpoint("file:///tmp/api").is_err());
+        assert!(completion_endpoint("http://model.example/v1").is_err());
+    }
+
+    #[test]
+    fn rejects_credentials_and_model_names_with_surrounding_whitespace() {
+        let config = OpenAiConfig {
+            api_key: " test-provider-key".to_string(),
+            base_url: "https://example.test/v1".to_string(),
+            model: "test-model".to_string(),
+            timeout: Duration::from_secs(5),
+            max_tokens: 256,
+        };
+        assert!(OpenAiAgentBackend::new(config).is_err());
+
+        let config = OpenAiConfig {
+            api_key: "test-provider-key".to_string(),
+            base_url: "https://example.test/v1".to_string(),
+            model: " test-model".to_string(),
+            timeout: Duration::from_secs(5),
+            max_tokens: 256,
+        };
+        assert!(OpenAiAgentBackend::new(config).is_err());
+    }
+
+    #[test]
+    fn truncates_paper_text_at_character_boundary() {
+        assert_eq!(
+            truncate("abcde", 3),
+            "abc\n[Paper text truncated to 3 characters]"
+        );
+        assert_eq!(truncate("abc", 3), "abc");
+    }
+
+    #[tokio::test]
+    async fn sends_prompt_to_configured_openai_compatible_endpoint() {
+        let app = Router::new()
+            .route("/v1/chat/completions", post(completion))
+            .with_state("requested topic");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let backend = OpenAiAgentBackend::new(OpenAiConfig {
+            api_key: "test-provider-key".to_string(),
+            base_url: format!("http://{address}/v1"),
+            model: "test-model".to_string(),
+            timeout: Duration::from_secs(5),
+            max_tokens: 256,
+        })
+        .unwrap();
+
+        let brief = backend.plan("requested topic").await.unwrap();
+        assert_eq!(brief.objective, "test objective");
+        assert_eq!(brief.search_tasks[0].query, "test query");
+        server.abort();
+    }
+}

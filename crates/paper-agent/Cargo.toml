@@ -1,0 +1,17 @@
+[package]
+name = "paper-agent"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+paper-models = { path = "../paper-models" }
+paper-parsing = { path = "../paper-parsing" }
+paper-review = { path = "../paper-review" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tokio.workspace = true

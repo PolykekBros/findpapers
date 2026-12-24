@@ -1,11 +1,12 @@
 # Architecture
 
 [← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md) ·
-[traits.md](traits.md) · [providers.md](providers.md)
+[traits.md](traits.md) · [providers.md](providers.md) ·
+[server.md](server.md)
 
 ## Current Implementation
 
-The repository is a Cargo workspace with eight crates:
+The repository is a Cargo workspace with nine crates:
 
 - `paper-models` — shared provider-independent paper/search models.
 - `paper-finder` — search coordination, DOI/ID/title-year
@@ -17,13 +18,15 @@ The repository is a Cargo workspace with eight crates:
   sections, and numbered reference extraction.
 - `paper-review` — typed agent-backend contract and validated
   evidence-grounded review outputs.
+- `paper-agent` — OpenAI-compatible live implementation of the
+  `paper-review` agent contract.
 - `paper-jobs` — asynchronous research-job orchestration, SQLite
   lifecycle/progress persistence, cancellation, and filesystem
   artifacts.
 - `paper-cli` — arXiv search/download commands and a remote research
   job client.
-- `paper-server` — REST job and artifact endpoints with SSE progress,
-  bearer authentication, and configurable request/job limits.
+- `paper-server` — runnable REST/SSE API, wiring the provider,
+  parsing, agent, and job crates for external clients.
 
 The CLI remains the default workspace member, so `cargo run -- words`
 continues to work. The finder can invoke registered providers and
@@ -35,11 +38,16 @@ references. Research jobs compose planning, provider search, download,
 parsing, review, and citation verification. Job records and events are
 stored in SQLite; generated brief, result, parsed-text, and report
 artifacts are stored on the filesystem. `paper-review` exposes a
-backend interface and validation layer, but no live model client. The
-CLI research command connects to a configured server using
+backend interface and validation layer; `paper-agent` implements it
+with configurable OpenAI-compatible chat completions and structured
+JSON. The server binary loads `.env` optionally and can be configured
+with `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, and
+`PAPERS_API_KEY`. The CLI research command connects to a configured server using
 `PAPERS_SERVER_URL` and `PAPERS_API_KEY`. `paper-server` exposes a
-configurable `serve` function and router; the embedding application
-must assemble a `ResearchJobService` with its chosen agent backend.
+configurable `serve` function and router in addition to the runnable
+binary. The binary assembles the academic providers and
+`ResearchJobService`; embedding applications can still use the library
+with their own backend.
 
 CLI examples:
 
@@ -49,6 +57,9 @@ cargo run -p paper-cli -- download "graph neural networks" --output paper.pdf
 PAPERS_SERVER_URL=http://localhost:3000 cargo run -p paper-cli -- research \
   "Review graph neural networks" # PAPERS_API_KEY must also be set
 ```
+
+See [server.md](server.md) for `.env` configuration and the REST/SSE
+API contract used by external clients.
 
 The download command selects the first arXiv result and refuses to
 overwrite an existing output file. The server requires an API key of
@@ -68,6 +79,7 @@ The intended dependency direction is inward:
 ```text
 paper-models <- paper-finder <- paper-providers
 paper-models <- paper-parsing <- paper-review
+paper-review <- paper-agent
 paper-finder + paper-parsing + paper-review -> paper-jobs <- paper-server
 paper-cli -> paper-providers / paper-parsing
 paper-cli --HTTP--> paper-server
@@ -86,17 +98,17 @@ and server are adapters, not locations for parsing or agent logic.
 - Search orchestration and ranking belong to `paper-finder`.
 - PDF retrieval and text/reference extraction belong to
   `paper-parsing`.
-- LLM planning, review, and synthesis belong to `paper-review`.
+- LLM planning, review, and synthesis contracts/validation belong to
+  `paper-review`; model-specific network calls belong to `paper-agent`.
 - Job lifecycle and cross-crate pipeline composition belong to
   `paper-jobs`.
 - CLI search/download and remote job interaction belong in
-  `paper-cli`; REST, SSE, and WebSocket concerns belong to their
-  adapter crates.
+  `paper-cli`; REST/SSE concerns belong to `paper-server`.
 
 ## Migration
 
 The workspace, shared models, finder contracts, provider
 implementations, parsing crate, search-intelligence features, review
-interface, research-job orchestration, and CLI/server adapters are in
-place with fixture coverage. See [roadmap.md](roadmap.md) for the Paper
-Orchestra integration phase.
+interface, live agent adapter, research-job orchestration, and
+CLI/server applications are in place with fixture coverage. See
+[roadmap.md](roadmap.md) for current and later work.

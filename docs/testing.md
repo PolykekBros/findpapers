@@ -26,6 +26,8 @@ tests are opt-in and must never be required by the normal test suite.
   partial provider failures, and cancellation without network access.
 - `paper-server` tests bearer authentication, request/job limits, and
   terminal SSE event delivery through its in-process router.
+- `paper-agent` tests its OpenAI-compatible request/response path against
+  a local HTTP fixture; no model credentials or live provider are needed.
 - Live provider tests carry `#[ignore]`.
 
 Run all workspace tests with `cargo test --workspace`. Run live
@@ -48,6 +50,8 @@ requires network access.
   parser, and reviewer components.
 - `paper-server` uses a mock job API for HTTP boundary and
   authorization tests.
+- `paper-agent` uses a local mock chat-completions endpoint for
+  protocol tests; live model tests should remain opt-in.
 - CLI/server tests exercise their adapters without live external
   providers or model credentials.
 
