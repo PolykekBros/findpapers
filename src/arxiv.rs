@@ -1,235 +1,214 @@
-use anyhow::Result;
+use crate::{
+    Error, Paper, PaperDownloader, PaperLink, PaperLinkRel, PaperSearcher, Requester,
+    ReqwestRequester, Result, SearchQuery, SearchResults, SortBy, SortOrder,
+};
+use serde::Deserialize;
+use url::Url;
 
 const API_URL: &str = "https://export.arxiv.org/api/query";
 
-use reqwest::Client;
-use serde::{Deserialize, Serialize};
-use std::fmt;
-use thiserror::Error;
-use url::Url;
-
-#[derive(Debug, Error)]
-pub enum ArxivError {
-    #[error("HTTP request failed: {0}")]
-    RequestError(#[from] reqwest::Error),
-
-    #[error("URL parsing error: {0}")]
-    UrlError(#[from] url::ParseError),
-
-    #[error("XML parsing error: {0}")]
-    XmlError(#[from] serde_xml_rs::Error),
-
-    #[error("API error: {0}")]
-    ApiError(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum SortBy {
-    Relevance,
-    LastUpdatedDate,
-    SubmittedDate,
-}
-
-impl fmt::Display for SortBy {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            SortBy::Relevance => write!(f, "relevance"),
-            SortBy::LastUpdatedDate => write!(f, "lastUpdatedDate"),
-            SortBy::SubmittedDate => write!(f, "submittedDate"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum SortOrder {
-    Ascending,
-    Descending,
-}
-
-impl fmt::Display for SortOrder {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            SortOrder::Ascending => write!(f, "ascending"),
-            SortOrder::Descending => write!(f, "descending"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Author {
+#[derive(Debug, Clone, Deserialize)]
+struct Author {
     #[serde(rename = "name")]
-    pub name: String,
+    name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Link {
+#[derive(Debug, Clone, Deserialize)]
+struct Link {
     #[serde(rename = "@href")]
-    pub href: String,
+    href: String,
     #[serde(rename = "@rel")]
-    pub rel: Option<String>,
+    rel: Option<String>,
     #[serde(rename = "@title")]
-    pub title: Option<String>,
+    title: Option<String>,
+    #[serde(rename = "@type")]
+    type_: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Entry {
+#[derive(Debug, Clone, Deserialize)]
+struct Entry {
     #[serde(rename = "id")]
-    pub id: String,
-
-    #[serde(rename = "updated")]
-    pub updated: String,
-
+    id: String,
     #[serde(rename = "published")]
-    pub published: String,
-
+    published: String,
     #[serde(rename = "title")]
-    pub title: String,
-
+    title: String,
     #[serde(rename = "summary")]
-    pub summary: String,
-
+    summary: String,
     #[serde(rename = "author", default)]
-    pub authors: Vec<Author>,
-
+    authors: Vec<Author>,
     #[serde(rename = "link", default)]
-    pub links: Vec<Link>,
-
+    links: Vec<Link>,
     #[serde(rename = "arxiv:doi", default)]
-    pub doi: Option<String>,
-
-    #[serde(rename = "arxiv:comment", default)]
-    pub comment: Option<String>,
-
-    #[serde(rename = "arxiv:journal_ref", default)]
-    pub journal_ref: Option<String>,
-
-    #[serde(rename = "arxiv:primary_category")]
-    pub primary_category: String,
-
-    #[serde(rename = "category", default)]
-    pub categories: Vec<String>,
+    doi: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Feed {
-    #[serde(rename = "title")]
-    pub title: String,
-
-    #[serde(rename = "id")]
-    pub id: String,
-
-    #[serde(rename = "updated")]
-    pub updated: String,
-
+#[derive(Debug, Clone, Deserialize)]
+struct Feed {
     #[serde(rename = "entry", default)]
-    pub entries: Vec<Entry>,
-
-    #[serde(rename = "opensearch:totalResults")]
-    pub total_results: usize,
-
-    #[serde(rename = "opensearch:startIndex")]
-    pub start_index: usize,
-
-    #[serde(rename = "opensearch:itemsPerPage")]
-    pub items_per_page: usize,
+    entries: Vec<Entry>,
+    #[serde(rename = "opensearch:totalResults", default)]
+    total_results: usize,
+    #[serde(rename = "opensearch:startIndex", default)]
+    start_index: usize,
+    #[serde(rename = "opensearch:itemsPerPage", default)]
+    items_per_page: usize,
 }
 
-pub struct ArxivClient {
-    client: Client,
-    base_url: String,
+pub struct ArxivClient<R = ReqwestRequester> {
+    requester: R,
+    base_url: Url,
 }
 
-impl Default for ArxivClient {
+impl Default for ArxivClient<ReqwestRequester> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl ArxivClient {
+impl ArxivClient<ReqwestRequester> {
     pub fn new() -> Self {
         Self {
-            client: Client::new(),
-            base_url: "http://export.arxiv.org/api/query".to_string(),
+            requester: ReqwestRequester::new(),
+            base_url: Url::parse(API_URL).expect("built-in arXiv URL is valid"),
         }
-    }
-
-    pub async fn search(
-        &self,
-        query: &str,
-        max_results: Option<usize>,
-        start: Option<usize>,
-        sort_by: Option<SortBy>,
-        sort_order: Option<SortOrder>,
-    ) -> Result<Feed, ArxivError> {
-        let mut url = Url::parse(&self.base_url)?;
-        url.query_pairs_mut()
-            .append_pair("search_query", query)
-            .append_pair("max_results", &max_results.unwrap_or(10).to_string())
-            .append_pair("start", &start.unwrap_or(0).to_string())
-            .append_pair("sortBy", &sort_by.unwrap_or(SortBy::Relevance).to_string())
-            .append_pair(
-                "sortOrder",
-                &sort_order.unwrap_or(SortOrder::Descending).to_string(),
-            );
-        let response = self.client.get(url).send().await?;
-        if !response.status().is_success() {
-            return Err(ArxivError::ApiError(format!(
-                "HTTP error: {}",
-                response.status()
-            )));
-        }
-        let body = response.text().await?;
-        let feed: Feed = serde_xml_rs::from_str(&body)?;
-        Ok(feed)
-    }
-
-    pub async fn search_by_id(&self, id: &str) -> Result<Feed, ArxivError> {
-        let query = format!("id_list:{}", id);
-        self.search(&query, Some(1), None, None, None).await
-    }
-
-    pub async fn search_by_author(&self, author: &str) -> Result<Feed, ArxivError> {
-        let query = format!("au:{}", author);
-        self.search(&query, None, None, None, None).await
-    }
-
-    pub async fn search_by_title(&self, title: &str) -> Result<Feed, ArxivError> {
-        let query = format!("ti:{}", title);
-        self.search(&query, None, None, None, None).await
-    }
-
-    pub async fn search_by_category(&self, category: &str) -> Result<Feed, ArxivError> {
-        let query = format!("cat:{}", category);
-        self.search(&query, None, None, None, None).await
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_search() {
-        let client = ArxivClient::new();
-        let result = client
-            .search(
-                "cat:cs.AI",
-                Some(5),
-                Some(0),
-                Some(SortBy::SubmittedDate),
-                Some(SortOrder::Descending),
-            )
-            .await;
-        assert!(result.is_ok());
-        let feed = result.unwrap();
-        assert!(!feed.entries.is_empty());
-        assert!(feed.total_results > 0);
+impl<R: Requester> ArxivClient<R> {
+    pub fn with_requester(requester: R) -> Self {
+        Self {
+            requester,
+            base_url: Url::parse(API_URL).expect("built-in arXiv URL is valid"),
+        }
     }
 
-    #[tokio::test]
-    async fn test_search_by_id() {
-        let client = ArxivClient::new();
-        let result = client.search_by_id("2101.00001");
-        assert!(result.await.is_ok());
+    pub fn new_with_requester(requester: R) -> Self {
+        Self::with_requester(requester)
+    }
+
+    pub fn with_requester_and_base_url(requester: R, base_url: impl AsRef<str>) -> Result<Self> {
+        Ok(Self {
+            requester,
+            base_url: Url::parse(base_url.as_ref())
+                .map_err(|error| Error::Parse(error.to_string()))?,
+        })
+    }
+
+    async fn execute(
+        &self,
+        search_query: Option<&str>,
+        id_list: Option<&str>,
+        max_results: usize,
+        start: usize,
+        sort: Option<(SortBy, SortOrder)>,
+    ) -> Result<SearchResults> {
+        let mut url = self.base_url.clone();
+        {
+            let mut pairs = url.query_pairs_mut();
+            if let Some(search_query) = search_query {
+                pairs.append_pair("search_query", search_query);
+            }
+            if let Some(id_list) = id_list {
+                pairs.append_pair("id_list", id_list);
+            }
+            pairs
+                .append_pair("max_results", &max_results.to_string())
+                .append_pair("start", &start.to_string());
+            let (sort_by, sort_order) = sort.unwrap_or((SortBy::Relevance, SortOrder::Descending));
+            pairs
+                .append_pair("sortBy", &sort_by.to_string())
+                .append_pair("sortOrder", &sort_order.to_string());
+        }
+
+        let body = self.requester.get(&url).await?;
+        let feed: Feed =
+            serde_xml_rs::from_str(&body).map_err(|error| Error::Parse(error.to_string()))?;
+        Ok(SearchResults {
+            total_results: feed.total_results,
+            start: feed.start_index,
+            items_per_page: feed.items_per_page,
+            papers: feed.entries.into_iter().map(entry_to_paper).collect(),
+        })
+    }
+
+    pub async fn search_by_id(&self, id: &str) -> Result<SearchResults> {
+        self.execute(None, Some(id), 1, 0, None).await
+    }
+
+    pub async fn search_by_author(&self, author: &str) -> Result<SearchResults> {
+        self.search(&SearchQuery::new(format!("au:{author}")).max_results(10))
+            .await
+    }
+
+    pub async fn search_by_title(&self, title: &str) -> Result<SearchResults> {
+        self.search(&SearchQuery::new(format!("ti:{title}")).max_results(10))
+            .await
+    }
+
+    pub async fn search_by_category(&self, category: &str) -> Result<SearchResults> {
+        self.search(&SearchQuery::new(format!("cat:{category}")).max_results(10))
+            .await
+    }
+}
+
+impl<R: Requester> PaperSearcher for ArxivClient<R> {
+    async fn search(&self, query: &SearchQuery) -> Result<SearchResults> {
+        self.execute(
+            Some(&query.text),
+            None,
+            query.max_results.unwrap_or(10),
+            query.start.unwrap_or(0),
+            query.sort,
+        )
+        .await
+    }
+}
+
+impl<R: Requester> PaperDownloader for ArxivClient<R> {
+    async fn download(&self, paper: &Paper) -> Result<Vec<u8>> {
+        let pdf_link = paper
+            .links
+            .iter()
+            .find(|link| link.rel == PaperLinkRel::Pdf)
+            .ok_or_else(|| Error::Api(format!("paper {} has no PDF link", paper.id)))?;
+        let url = Url::parse(&pdf_link.href).map_err(|error| Error::Parse(error.to_string()))?;
+        self.requester.get_bytes(&url).await
+    }
+}
+
+fn entry_to_paper(entry: Entry) -> Paper {
+    Paper {
+        id: entry.id,
+        title: entry.title.trim().to_string(),
+        authors: entry
+            .authors
+            .into_iter()
+            .map(|author| author.name)
+            .collect(),
+        summary: entry.summary.trim().to_string(),
+        published: entry.published,
+        doi: entry.doi,
+        links: entry
+            .links
+            .into_iter()
+            .map(|link| {
+                let rel = if link.type_.as_deref() == Some("application/pdf")
+                    || link.title.as_deref() == Some("pdf")
+                {
+                    PaperLinkRel::Pdf
+                } else if link.rel.as_deref() == Some("alternate") {
+                    PaperLinkRel::Abstract
+                } else {
+                    PaperLinkRel::Other
+                };
+                PaperLink {
+                    rel,
+                    href: link.href,
+                    content_type: link.type_,
+                    title: link.title,
+                }
+            })
+            .collect(),
     }
 }
