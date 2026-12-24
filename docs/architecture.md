@@ -5,7 +5,7 @@
 
 ## Current Implementation
 
-The repository is a Cargo workspace with five crates:
+The repository is a Cargo workspace with six crates:
 
 - `paper-models` — shared provider-independent paper/search models.
 - `paper-finder` — search coordination, DOI/ID/title-year
@@ -15,15 +15,19 @@ The repository is a Cargo workspace with five crates:
   clients, rate-limited HTTP requester, and provider fixtures/tests.
 - `paper-parsing` — PDF downloading, text extraction, heuristic
   sections, and numbered reference extraction.
+- `paper-review` — typed agent-backend contract and validated
+  evidence-grounded review outputs.
 - `paper-cli` — the existing basic arXiv search command.
 
 The CLI remains the default workspace member, so `cargo run -- words`
-continues to work. The finder can invoke registered providers and preserves each result or
-error separately. Its ranked search merges successful provider pages,
+continues to work. The finder can invoke registered providers and
+preserves each result or error separately. Its ranked search merges
+successful provider pages,
 deduplicates records, and reports provider failures. Parsing extracts
 text and heuristically identifies common headings and numbered
 references. LLM review, persistent jobs, and a network API are not
-implemented yet.
+connected; `paper-review` currently exposes a backend interface and
+validation layer, but no live model client.
 
 ## Target
 
@@ -64,6 +68,6 @@ and server are adapters, not locations for parsing or agent logic.
 ## Migration
 
 The workspace, shared models, finder contracts, provider
-implementations, parsing crate, and first search-intelligence
-capabilities have been extracted while preserving fixture coverage.
-Next add review capabilities. See [roadmap.md](roadmap.md).
+implementations, parsing crate, search-intelligence features, and
+review interface have been extracted while preserving fixture coverage.
+Next add job orchestration. See [roadmap.md](roadmap.md).

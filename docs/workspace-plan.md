@@ -27,18 +27,22 @@ public API.
 
 ## Current Progress
 
-The workspace foundations, paper parsing, and search intelligence
-phases are complete:
-`paper-models`, `paper-finder`, `paper-providers`, `paper-parsing`, and
-`paper-cli` exist. The finder invokes registered providers and returns
-a separate success or error for each, so one provider failure does not
-discard other outcomes. Its ranked search merges successful provider
-pages, deduplicates records, ranks deterministically, applies optional
-publication-date cutoffs, and includes provider failures in its result.
+The workspace foundations, paper parsing, search intelligence, and
+review-agent interface phases are complete:
+`paper-models`, `paper-finder`, `paper-providers`, `paper-parsing`,
+`paper-review`, and `paper-cli` exist. The finder invokes registered
+providers and returns a separate success or error for each, so one
+provider failure does not discard other outcomes. Its ranked search
+merges successful provider pages, deduplicates records, ranks
+deterministically, applies optional publication-date cutoffs, and
+includes provider failures in its result.
 arXiv, Crossref, Semantic Scholar, and OpenAlex fixture tests live in
 the provider crate. The CLI was moved into its own crate during
 workspace creation to preserve `cargo run` from the workspace root; it
-remains a basic arXiv search command.
+remains a basic arXiv search command. `paper-review` defines a typed
+`AgentBackend` and validates structured plans, evidence-backed paper
+reviews, literature synthesis, uncertainties, and citation matches
+against the supplied paper set. No live model provider is configured.
 
 `paper-parsing` owns `PaperDownloader`, injectable PDF fetching, PDF
 text extraction, best-effort common section detection, and extraction
@@ -49,17 +53,18 @@ heuristics, not a full scholarly document structure parser.
 
 ### `paper-models`
 
-Own provider-independent data types: `Paper`, `PaperIdentity`,
-`PaperLink`, `SearchQuery`, `SearchResults`, `ResearchBrief`,
-`LiteratureItem`, and review result types. It has no HTTP, database,
-PDF, or LLM dependencies.
+Own provider-independent data types: `Paper`, `PaperLink`,
+`SearchQuery`, `SearchResults`, `DateCutoff`, `ResearchBrief`,
+`SearchTask`, `Evidence`, `EvidenceClaim`, `PaperReview`,
+`LiteratureSynthesis`, and `CitationVerification`. It has no HTTP,
+database, PDF, or LLM dependencies.
 
 ### `paper-finder`
 
 Own search abstractions and provider-independent search workflows:
 
 - `PaperSearcher` contract.
-- Search task orchestration across supplied providers.
+- Search coordination across supplied providers.
 - Result normalization, deduplication, and deterministic ranking.
 - Pagination and provider failure handling.
 
@@ -92,10 +97,11 @@ provider or URL can be supplied as a paper link to its downloader.
 
 ### `paper-review`
 
-Own LLM-backed research planning, paper review, coverage analysis,
-citation verification, and synthesis. It hides model-specific clients
-behind an `AgentBackend` interface and returns structured domain
-results rather than transport responses.
+Own research planning, paper review, coverage analysis, citation
+matching, and synthesis. It hides model-specific clients behind an
+`AgentBackend` interface and returns validated structured domain
+results rather than transport responses. Citation matches are limited
+to the supplied corpus and must retain uncertainty when unresolved.
 
 ### `paper-jobs`
 
@@ -204,7 +210,7 @@ time while preserving the existing arXiv, Crossref, and mock tests.
    API.
 4. [x] Add Semantic Scholar and OpenAlex, provider pagination and
    rate limits, and finder ranking/deduplication/date filtering.
-5. Add `paper-review` with a mock backend before configuring a live
+5. [x] Add `paper-review` with a mock backend before configuring a live
    model provider.
 6. Add `paper-jobs` and exercise a fully mocked vertical pipeline.
 7. Extend `paper-cli` with search, download, and research commands.

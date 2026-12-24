@@ -954,6 +954,10 @@ dependencies = [
 [[package]]
 name = "paper-models"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "paper-parsing"
@@ -979,6 +983,17 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "paper-review"
+version = "0.1.0"
+dependencies = [
+ "paper-models",
+ "paper-parsing",
+ "serde",
+ "thiserror 2.0.16",
+ "tokio",
 ]
 
 [[package]]

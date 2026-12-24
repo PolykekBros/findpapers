@@ -14,10 +14,13 @@ next phases are in [docs/workspace-plan.md](docs/workspace-plan.md).
   clients, injected/rate-limited requesters, fixtures, and tests.
 - `paper-parsing` — injectable PDF downloading, text extraction,
   heuristic sections, and numbered references.
+- `paper-review` — provider-independent agent contract, structured
+  research plans/reviews/synthesis, and evidence/citation validation.
 - `paper-cli` — basic arXiv search command.
 - The finder returns per-provider outcomes and also offers a ranked,
-  deduplicated aggregate; LLM review and job orchestration are not
-  implemented yet.
+  deduplicated aggregate.
+- `paper-review` has a mock backend and validation layer; no live LLM
+  backend or job orchestration is implemented yet.
 
 ## Workspace Layout
 
@@ -27,6 +30,7 @@ crates/
   paper-finder/
   paper-providers/
   paper-parsing/
+  paper-review/
   paper-cli/
 docs/
 ```

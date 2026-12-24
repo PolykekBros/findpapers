@@ -1,3 +1,4 @@
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,11 +33,31 @@ impl fmt::Display for SortOrder {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct DateCutoff {
     year: u16,
     month: Option<u8>,
     day: Option<u8>,
+}
+
+impl<'de> Deserialize<'de> for DateCutoff {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct DateCutoffFields {
+            year: u16,
+            #[serde(default)]
+            month: Option<u8>,
+            #[serde(default)]
+            day: Option<u8>,
+        }
+
+        let fields = DateCutoffFields::deserialize(deserializer)?;
+        Self::new(fields.year, fields.month, fields.day)
+            .ok_or_else(|| serde::de::Error::custom("invalid publication date cutoff"))
+    }
 }
 
 impl DateCutoff {
@@ -81,6 +102,17 @@ impl DateCutoff {
 #[allow(clippy::manual_is_multiple_of)]
 fn is_leap_year(year: u16) -> bool {
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DateCutoff;
+
+    #[test]
+    fn deserialized_date_cutoffs_are_calendar_valid() {
+        assert!(serde_json::from_str::<DateCutoff>(r#"{"year":2024,"month":2,"day":29}"#).is_ok());
+        assert!(serde_json::from_str::<DateCutoff>(r#"{"year":2023,"month":2,"day":29}"#).is_err());
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,4 +195,76 @@ pub struct SearchResults {
     pub total_results: usize,
     pub start: usize,
     pub items_per_page: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchTask {
+    pub query: String,
+    pub purpose: String,
+    pub key_concepts: Vec<String>,
+    pub published_since: Option<DateCutoff>,
+    pub max_results: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResearchBrief {
+    pub objective: String,
+    pub search_tasks: Vec<SearchTask>,
+    pub inclusion_criteria: Vec<String>,
+    pub exclusion_criteria: Vec<String>,
+    pub uncertainties: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Evidence {
+    pub paper_id: String,
+    pub section: Option<String>,
+    pub quote: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceClaim {
+    pub statement: String,
+    pub evidence: Vec<Evidence>,
+    pub confidence_percent: u8,
+    pub uncertainty: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaperReview {
+    pub paper_id: String,
+    pub summary: EvidenceClaim,
+    pub methods: Vec<EvidenceClaim>,
+    pub findings: Vec<EvidenceClaim>,
+    pub limitations: Vec<EvidenceClaim>,
+    pub uncertainties: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiteratureSynthesis {
+    pub themes: Vec<EvidenceClaim>,
+    pub agreements: Vec<EvidenceClaim>,
+    pub disagreements: Vec<EvidenceClaim>,
+    pub coverage_gaps: Vec<EvidenceClaim>,
+    pub uncertainties: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CitationStatus {
+    Matched,
+    Unmatched,
+    Ambiguous,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CitationVerification {
+    pub source_paper_id: String,
+    pub reference_label: String,
+    pub reference_text: String,
+    pub status: CitationStatus,
+    pub matched_paper_id: Option<String>,
+    pub candidate_paper_ids: Vec<String>,
+    pub confidence_percent: u8,
+    pub uncertainty: Option<String>,
 }

@@ -16,6 +16,9 @@ tests are opt-in and must never be required by the normal test suite.
   `crates/paper-providers/tests/fixtures/`.
 - Semantic Scholar and OpenAlex mapping/pagination tests use fixtures;
   rate-limit spacing is tested with concurrent mocked requests.
+- `paper-review::testing::MockAgentBackend` returns typed fixtures;
+  service tests verify plans, evidence grounding, and complete
+  citation checks without model credentials.
 - `paper-parsing` uses synthetic valid, blank, and malformed PDF
   inputs to test extraction and errors without network access.
 - Live provider tests carry `#[ignore]`.

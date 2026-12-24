@@ -67,6 +67,21 @@ let parsed = PdfParser::new().parse(paper, &pdf_bytes)?;
 `paper-parsing`. See `crates/paper-models/src/lib.rs` for the shared
 metadata definitions.
 
+## Review Backend
+
+`paper-review::AgentBackend` is a provider-independent, typed boundary
+for planning, paper review, synthesis, and citation matching. The
+backend returns `ResearchBrief`, `PaperReview`,
+`LiteratureSynthesis`, and `CitationVerification` values rather than
+unvalidated prose. `PaperReviewService` validates required fields,
+paper identities, confidence ranges, evidence quotes/sections, and
+reference coverage before returning results.
+
+Evidence quotes must occur verbatim in the parsed paper text.
+Citation matching is scoped to the supplied paper set; an unmatched
+reference is not proof that the cited work does not exist. Claims
+without evidence must include an explicit uncertainty.
+
 The ranked finder sorts by a deterministic lexical score (query-term
 matches in title, then abstract, with a phrase boost) and stable tie
 breakers. It deduplicates normalized DOIs and exact provider IDs; exact

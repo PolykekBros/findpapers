@@ -2,8 +2,8 @@
 
 [← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md)
 
-Phases 1–3 (workspace foundations, paper parsing, and search
-intelligence) are complete.
+Phases 1–4 (workspace foundations, paper parsing, search intelligence,
+and review agents) are complete.
 See [workspace-plan.md](workspace-plan.md) for crate responsibilities
 and dependency direction.
 
@@ -34,12 +34,12 @@ and dependency direction.
 
 ## Phase 4 — Review Agents
 
-- [ ] Create `paper-review` and a provider-independent
+- [x] Create `paper-review` and a provider-independent
       `AgentBackend`.
-- [ ] Plan structured search tasks from natural-language prompts.
-- [ ] Summarize papers and compare themes/findings.
-- [ ] Identify coverage gaps and verify citations.
-- [ ] Require structured outputs and record uncertainty.
+- [x] Plan structured search tasks from natural-language prompts.
+- [x] Summarize papers and compare themes/findings.
+- [x] Identify coverage gaps and verify citations.
+- [x] Require structured outputs and record uncertainty.
 
 ## Phase 5 — Research Jobs
 
