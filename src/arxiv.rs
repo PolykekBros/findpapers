@@ -162,7 +162,6 @@ impl ArxivClient {
         sort_order: Option<SortOrder>,
     ) -> Result<Feed, ArxivError> {
         let mut url = Url::parse(&self.base_url)?;
-
         url.query_pairs_mut()
             .append_pair("search_query", query)
             .append_pair("max_results", &max_results.unwrap_or(10).to_string())
@@ -172,19 +171,15 @@ impl ArxivClient {
                 "sortOrder",
                 &sort_order.unwrap_or(SortOrder::Descending).to_string(),
             );
-
         let response = self.client.get(url).send().await?;
-
         if !response.status().is_success() {
             return Err(ArxivError::ApiError(format!(
                 "HTTP error: {}",
                 response.status()
             )));
         }
-
         let body = response.text().await?;
         let feed: Feed = serde_xml_rs::from_str(&body)?;
-
         Ok(feed)
     }
 
