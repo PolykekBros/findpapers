@@ -14,6 +14,9 @@ pub enum JobError {
     #[error("job {0} was not found")]
     NotFound(i64),
 
+    #[error("job {job_id} has no artifact named {name:?}")]
+    ArtifactNotFound { job_id: i64, name: String },
+
     #[error("job {0} is not active")]
     NotActive(i64),
 

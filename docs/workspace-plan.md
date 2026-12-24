@@ -18,7 +18,7 @@ crates/
   paper-review/       LLM-backed planning, review, and synthesis
   paper-jobs/         Pipeline, job state, storage, and progress events
   paper-cli/          Command-line application
-  paper-server/       REST, SSE, and WebSocket application
+  paper-server/       REST/SSE adapter and server lifecycle helper
 ```
 
 The workspace root contains only workspace configuration and shared
@@ -28,18 +28,19 @@ public API.
 ## Current Progress
 
 The workspace foundations, paper parsing, search intelligence,
-review-agent interface, and research jobs phases are complete:
+review-agent interface, research jobs, and interfaces phases are complete:
 `paper-models`, `paper-finder`, `paper-providers`, `paper-parsing`,
-`paper-review`, `paper-jobs`, and `paper-cli` exist. The finder invokes
+`paper-review`, `paper-jobs`, `paper-cli`, and `paper-server` exist.
+The finder invokes
 registered providers and returns a separate success or error for each,
 so one provider failure does not discard other outcomes. Its ranked search
 merges successful provider pages, deduplicates records, ranks
 deterministically, applies optional publication-date cutoffs, and
 includes provider failures in its result.
 arXiv, Crossref, Semantic Scholar, and OpenAlex fixture tests live in
-the provider crate. The CLI was moved into its own crate during
-workspace creation to preserve `cargo run` from the workspace root; it
-remains a basic arXiv search command. `paper-review` defines a typed
+the provider crate. The CLI remains the default member, preserving
+`cargo run` from the workspace root; it provides arXiv search/download
+and remote research-job commands. `paper-review` defines a typed
 `AgentBackend` and validates structured plans, evidence-backed paper
 reviews, literature synthesis, uncertainties, and citation matches
 against the supplied paper set. No live model provider is configured.
@@ -47,6 +48,15 @@ against the supplied paper set. No live model provider is configured.
 persists job states, events, failures, and artifact references in
 SQLite, stores generated files on disk, and supports cancellation at
 pipeline checkpoints. Its vertical tests use mocked components.
+`paper-cli` searches and downloads arXiv papers and can submit/wait for
+research jobs on a configured server. `paper-server` exposes REST
+endpoints for job creation, status, cancellation, and artifacts, plus
+SSE job events. It requires a bearer key and enforces a global request
+rate, prompt-size cap, active-job cap, and concurrent SSE-stream cap.
+The server is an injected library adapter: an embedding application
+supplies the job service and agent backend; there is no default
+live-model executable. Terminate TLS at a trusted reverse proxy before
+exposing it beyond a trusted network.
 
 `paper-parsing` owns `PaperDownloader`, injectable PDF fetching, PDF
 text extraction, best-effort common section detection, and extraction
@@ -122,27 +132,28 @@ depending on a CLI or network server.
 
 ### `paper-cli`
 
-Own terminal commands and human-readable output. It calls
-`paper-jobs`; it does not implement providers, parsing, or the research
-pipeline itself.
+Own terminal commands and human-readable output. Search and download
+use the finder/provider and parsing APIs; research is a client of
+`paper-server`. It does not implement the research pipeline itself.
 
 ### `paper-server`
 
-Own REST and Socket APIs. Start with REST plus SSE for job progress;
-add WebSockets if bidirectional streaming is needed. It translates
-transport DTOs to `paper-jobs` requests and must not expose provider
-native models.
+Own REST and SSE APIs. It translates transport DTOs to `paper-jobs`
+requests and must not expose provider native models. It requires a
+bearer API key (at least 32 bytes) and configurable rate, prompt-size,
+active-job, and concurrent SSE-stream limits. WebSockets are
+unnecessary unless bidirectional interaction is later required.
 
 ## Dependency Direction
 
 ```text
-paper-cli ─────┐
-               ├──> paper-jobs
-paper-server ──┘       ├──> paper-finder ─────> paper-models
-                       ├──> paper-providers ──> paper-finder
-                       ├──> paper-parsing ────> paper-models
-                       └──> paper-review ──────> paper-parsing
-                                                 paper-models
+paper-cli ──> paper-providers ──> paper-finder ──> paper-models
+    ├───────> paper-parsing ────────────────────> paper-models
+    ├───────> paper-jobs (response models)
+    └─ HTTP ─> paper-server ──> paper-jobs
+                                  ├──> paper-finder
+                                  ├──> paper-parsing
+                                  └──> paper-review ──> paper-parsing
 ```
 
 More precisely:
@@ -155,8 +166,12 @@ currently defined in the finder crate.
   parsing contracts.
 - `paper-review` depends on `paper-models` and parsed-paper contracts
   from `paper-parsing`.
-- `paper-jobs` assembles finder, provider, parsing, review, and models.
-- CLI and server depend on `paper-jobs`.
+- `paper-jobs` composes finder, parsing, review, and models. The host
+  application injects provider implementations into `paper-finder`.
+- `paper-cli` uses providers and parsing for local search/download, and
+  talks to `paper-server` over HTTP for remote research jobs.
+- `paper-server` adapts REST/SSE requests to `paper-jobs`; it does not
+  construct providers or agent backends.
 
 The finder must not depend on provider implementations. This avoids
 cycles and lets callers inject any provider. Since async traits are
@@ -217,8 +232,8 @@ time while preserving the existing arXiv, Crossref, and mock tests.
 5. [x] Add `paper-review` with a mock backend before configuring a live
    model provider.
 6. [x] Add `paper-jobs` and exercise a fully mocked vertical pipeline.
-7. Extend `paper-cli` with search, download, and research commands.
-8. Add `paper-server` with REST and SSE; add sockets as a separate
+7. [x] Extend `paper-cli` with search, download, and research commands.
+8. [x] Add `paper-server` with REST and SSE; add sockets as a separate
    adapter when needed.
 9. Integrate Paper Orchestra through stable request/result models.
 

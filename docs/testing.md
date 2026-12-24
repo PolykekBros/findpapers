@@ -24,6 +24,8 @@ tests are opt-in and must never be required by the normal test suite.
 - `paper-jobs` uses fixture searchers, a fixed downloader/parser, and
   a mock agent backend to test completion, artifact persistence,
   partial provider failures, and cancellation without network access.
+- `paper-server` tests bearer authentication, request/job limits, and
+  terminal SSE event delivery through its in-process router.
 - Live provider tests carry `#[ignore]`.
 
 Run all workspace tests with `cargo test --workspace`. Run live
@@ -44,6 +46,8 @@ requires network access.
   `paper-review`.
 - Pipeline tests in `paper-jobs` inject mock searchers, downloader,
   parser, and reviewer components.
+- `paper-server` uses a mock job API for HTTP boundary and
+  authorization tests.
 - CLI/server tests exercise their adapters without live external
   providers or model credentials.
 

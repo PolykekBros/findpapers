@@ -191,6 +191,24 @@ where
             .get_job(job_id)?
             .ok_or(JobError::NotFound(job_id))
     }
+
+    pub async fn read_artifact(
+        &self,
+        job_id: i64,
+        name: &str,
+    ) -> Result<(crate::JobArtifact, Vec<u8>)> {
+        let job = self.get_job(job_id).await?;
+        let artifact = job
+            .artifacts
+            .iter()
+            .find(|artifact| artifact.name == name)
+            .ok_or_else(|| JobError::ArtifactNotFound {
+                job_id,
+                name: name.to_string(),
+            })?;
+        let contents = self.artifacts.read(artifact).await?;
+        Ok((artifact.clone(), contents))
+    }
 }
 
 async fn run_pipeline<B, D, P>(

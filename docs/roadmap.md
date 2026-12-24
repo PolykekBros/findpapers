@@ -2,8 +2,8 @@
 
 [← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md)
 
-Phases 1–5 (workspace foundations, paper parsing, search intelligence,
-review agents, and research jobs) are complete.
+Phases 1–6 (workspace foundations, paper parsing, search intelligence,
+review agents, research jobs, and interfaces) are complete.
 See [workspace-plan.md](workspace-plan.md) for crate responsibilities
 and dependency direction.
 
@@ -52,11 +52,11 @@ and dependency direction.
 ## Phase 6 — Interfaces
 
 - [x] Move the existing CLI into `paper-cli`.
-- [ ] Extend the CLI with download and research commands.
-- [ ] Create `paper-server` with REST job endpoints.
-- [ ] Stream progress with SSE; add WebSockets only if bidirectional
+- [x] Extend the CLI with download and research commands.
+- [x] Create `paper-server` with REST job endpoints.
+- [x] Stream progress with SSE; add WebSockets only if bidirectional
       interaction is needed.
-- [ ] Add authentication and limits before exposing a server.
+- [x] Add authentication and limits before exposing a server.
 
 ## Phase 7 — Paper Orchestra
 

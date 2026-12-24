@@ -1,0 +1,19 @@
+[package]
+name = "paper-server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+axum.workspace = true
+futures-util.workspace = true
+paper-jobs = { path = "../paper-jobs" }
+paper-parsing = { path = "../paper-parsing" }
+paper-review = { path = "../paper-review" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1.3"
+tower = { version = "0.5.2", features = ["util"] }

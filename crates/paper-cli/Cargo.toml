@@ -9,5 +9,10 @@ path = "src/main.rs"
 
 [dependencies]
 paper-finder = { path = "../paper-finder" }
+paper-jobs = { path = "../paper-jobs" }
+paper-parsing = { path = "../paper-parsing" }
 paper-providers = { path = "../paper-providers" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true

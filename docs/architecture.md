@@ -5,7 +5,7 @@
 
 ## Current Implementation
 
-The repository is a Cargo workspace with seven crates:
+The repository is a Cargo workspace with eight crates:
 
 - `paper-models` — shared provider-independent paper/search models.
 - `paper-finder` — search coordination, DOI/ID/title-year
@@ -20,7 +20,10 @@ The repository is a Cargo workspace with seven crates:
 - `paper-jobs` — asynchronous research-job orchestration, SQLite
   lifecycle/progress persistence, cancellation, and filesystem
   artifacts.
-- `paper-cli` — the existing basic arXiv search command.
+- `paper-cli` — arXiv search/download commands and a remote research
+  job client.
+- `paper-server` — REST job and artifact endpoints with SSE progress,
+  bearer authentication, and configurable request/job limits.
 
 The CLI remains the default workspace member, so `cargo run -- words`
 continues to work. The finder can invoke registered providers and
@@ -33,7 +36,24 @@ parsing, review, and citation verification. Job records and events are
 stored in SQLite; generated brief, result, parsed-text, and report
 artifacts are stored on the filesystem. `paper-review` exposes a
 backend interface and validation layer, but no live model client. The
-CLI does not yet expose the job pipeline, and no network API exists.
+CLI research command connects to a configured server using
+`PAPERS_SERVER_URL` and `PAPERS_API_KEY`. `paper-server` exposes a
+configurable `serve` function and router; the embedding application
+must assemble a `ResearchJobService` with its chosen agent backend.
+
+CLI examples:
+
+```sh
+cargo run -p paper-cli -- search "graph neural networks"
+cargo run -p paper-cli -- download "graph neural networks" --output paper.pdf
+PAPERS_SERVER_URL=http://localhost:3000 cargo run -p paper-cli -- research \
+  "Review graph neural networks" # PAPERS_API_KEY must also be set
+```
+
+The download command selects the first arXiv result and refuses to
+overwrite an existing output file. The server requires an API key of
+at least 32 bytes; terminate TLS at a trusted reverse proxy before
+using it outside a trusted network.
 
 ## Target
 
@@ -48,8 +68,9 @@ The intended dependency direction is inward:
 ```text
 paper-models <- paper-finder <- paper-providers
 paper-models <- paper-parsing <- paper-review
-paper-finder + paper-providers + paper-parsing + paper-review
-  -> paper-jobs -> paper-cli / paper-server
+paper-finder + paper-parsing + paper-review -> paper-jobs <- paper-server
+paper-cli -> paper-providers / paper-parsing
+paper-cli --HTTP--> paper-server
 ```
 
 `paper-finder` defines the provider contract but does not depend on
@@ -68,13 +89,14 @@ and server are adapters, not locations for parsing or agent logic.
 - LLM planning, review, and synthesis belong to `paper-review`.
 - Job lifecycle and cross-crate pipeline composition belong to
   `paper-jobs`.
-- CLI, REST, SSE, and WebSocket concerns belong to their adapter
-  crates.
+- CLI search/download and remote job interaction belong in
+  `paper-cli`; REST, SSE, and WebSocket concerns belong to their
+  adapter crates.
 
 ## Migration
 
 The workspace, shared models, finder contracts, provider
 implementations, parsing crate, search-intelligence features, review
-interface, and research-job orchestration have been extracted while
-preserving fixture coverage. See [roadmap.md](roadmap.md) for the next
-interface phase.
+interface, research-job orchestration, and CLI/server adapters are in
+place with fixture coverage. See [roadmap.md](roadmap.md) for the Paper
+Orchestra integration phase.

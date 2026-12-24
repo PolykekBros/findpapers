@@ -18,12 +18,14 @@ next phases are in [docs/workspace-plan.md](docs/workspace-plan.md).
   research plans/reviews/synthesis, and evidence/citation validation.
 - `paper-jobs` — asynchronous research pipeline, SQLite job lifecycle,
   cancellation, partial failures, and filesystem artifacts.
-- `paper-cli` — basic arXiv search command.
+- `paper-cli` — arXiv search/download and remote research-job commands.
+- `paper-server` — authenticated REST/SSE adapter with request and
+  concurrent-job and SSE-stream limits.
 - The finder returns per-provider outcomes and also offers a ranked,
   deduplicated aggregate.
 - `paper-review` has a mock backend and validation layer; no live LLM
-  backend is configured. The job pipeline is available through
-  `paper-jobs`, but is not yet exposed by the CLI or a server.
+  backend is configured. `paper-server` is an injected library adapter;
+  the embedding app supplies the job service and agent backend.
 
 ## Workspace Layout
 
@@ -35,6 +37,7 @@ crates/
   paper-parsing/
   paper-review/
   paper-jobs/
+  paper-server/
   paper-cli/
 docs/
 ```
