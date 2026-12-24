@@ -1,6 +1,7 @@
-use crate::{
-    Error, Paper, PaperDownloader, PaperLink, PaperLinkRel, PaperSearcher, Requester,
-    ReqwestRequester, Result, SearchQuery, SearchResults, SortBy, SortOrder,
+use crate::{Requester, ReqwestRequester};
+use paper_finder::{
+    DownloadFuture, Error, Paper, PaperDownloader, PaperLink, PaperLinkRel, PaperSearcher, Result,
+    SearchFuture, SearchQuery, SearchResults, SortBy, SortOrder,
 };
 use serde::Deserialize;
 use url::Url;
@@ -153,27 +154,36 @@ impl<R: Requester> ArxivClient<R> {
 }
 
 impl<R: Requester> PaperSearcher for ArxivClient<R> {
-    async fn search(&self, query: &SearchQuery) -> Result<SearchResults> {
-        self.execute(
-            Some(&query.text),
-            None,
-            query.max_results.unwrap_or(10),
-            query.start.unwrap_or(0),
-            query.sort,
-        )
-        .await
+    fn provider_name(&self) -> &'static str {
+        "arxiv"
+    }
+
+    fn search<'a>(&'a self, query: &'a SearchQuery) -> SearchFuture<'a> {
+        Box::pin(async move {
+            self.execute(
+                Some(&query.text),
+                None,
+                query.max_results.unwrap_or(10),
+                query.start.unwrap_or(0),
+                query.sort,
+            )
+            .await
+        })
     }
 }
 
 impl<R: Requester> PaperDownloader for ArxivClient<R> {
-    async fn download(&self, paper: &Paper) -> Result<Vec<u8>> {
-        let pdf_link = paper
-            .links
-            .iter()
-            .find(|link| link.rel == PaperLinkRel::Pdf)
-            .ok_or_else(|| Error::Api(format!("paper {} has no PDF link", paper.id)))?;
-        let url = Url::parse(&pdf_link.href).map_err(|error| Error::Parse(error.to_string()))?;
-        self.requester.get_bytes(&url).await
+    fn download<'a>(&'a self, paper: &'a Paper) -> DownloadFuture<'a> {
+        Box::pin(async move {
+            let pdf_link = paper
+                .links
+                .iter()
+                .find(|link| link.rel == PaperLinkRel::Pdf)
+                .ok_or_else(|| Error::Api(format!("paper {} has no PDF link", paper.id)))?;
+            let url =
+                Url::parse(&pdf_link.href).map_err(|error| Error::Parse(error.to_string()))?;
+            self.requester.get_bytes(&url).await
+        })
     }
 }
 

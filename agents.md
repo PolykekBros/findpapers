@@ -1,42 +1,36 @@
 # findpapers
 
-Rust project for paper discovery and research review. The current
-single-crate implementation is a prototype; the target is a workspace
-with explicit crate boundaries. See [docs/workspace-plan.md](docs/workspace-plan.md).
+Rust project for paper discovery and research review. It is a Cargo
+workspace with explicit crate boundaries; the target architecture and
+next phases are in [docs/workspace-plan.md](docs/workspace-plan.md).
 
 ## Current Status
 
-- `src/arxiv.rs` — arXiv search and PDF download.
-- `src/providers/crossref.rs` — Crossref works search.
-- Shared models, errors, search/downloader traits, and injectable
-  requester are re-exported from the library.
-- `src/main.rs` — basic CLI search; it does not download papers or
-  orchestrate a literature review yet.
-- Fixture tests use mocks. Live arXiv and Crossref tests are ignored
-  by default.
+- `paper-models` — shared paper and search models.
+- `paper-finder` — search contracts, per-provider search coordination,
+  shared errors, downloader contract, and mock searcher.
+- `paper-providers` — arXiv and Crossref API clients, injected
+  requester, mock requester, fixtures, and tests.
+- `paper-cli` — basic arXiv search command.
+- The finder currently returns each provider's outcome separately;
+  ranking, deduplication, paper parsing, and research review are not
+  implemented yet.
 
-## Current Layout
+## Workspace Layout
 
 ```text
-src/
-  main.rs
-  lib.rs
-  models.rs
-  error.rs
-  traits.rs
-  testing.rs
-  arxiv.rs
-  providers/
-    crossref.rs
-tests/
-  fixtures/
+crates/
+  paper-models/
+  paper-finder/
+  paper-providers/
+  paper-cli/
 docs/
 ```
 
 ## Documentation
 
-- [docs/workspace-plan.md](docs/workspace-plan.md) — proposed crate
-  boundaries, dependency rules, and migration.
+- [docs/workspace-plan.md](docs/workspace-plan.md) — crate boundaries,
+  dependency rules, and migration.
 - [docs/architecture.md](docs/architecture.md) — current and target
   architecture summary.
 - [docs/traits.md](docs/traits.md) — current contracts and future
@@ -50,8 +44,8 @@ docs/
 
 ```sh
 cargo build
-cargo test
-cargo test -- --ignored # optional live provider tests
+cargo test --workspace
+cargo test -p paper-providers -- --ignored # optional live tests
 ```
 
 Normal tests do not require network access.

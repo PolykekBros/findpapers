@@ -11,7 +11,7 @@ such as CLI and HTTP/WebSocket APIs remain separate applications.
 
 ```text
 crates/
-  paper-models/       Shared domain types and errors
+  paper-models/       Shared provider-independent domain types
   paper-finder/       Search coordination, deduplication, and ranking
   paper-providers/    arXiv, Crossref, OpenAlex, and other API adapters
   paper-parsing/      Downloading and parsing paper documents
@@ -24,6 +24,22 @@ crates/
 The workspace root contains only workspace configuration and shared
 development settings. Each crate has its own manifest, tests, and
 public API.
+
+## Current Progress
+
+The initial workspace extraction is complete: `paper-models`,
+`paper-finder`, `paper-providers`, and `paper-cli` exist. The finder
+invokes registered providers and returns a separate success or error
+for each, so one provider failure does not discard other outcomes.
+arXiv and Crossref fixture tests remain in the provider crate. The CLI
+was moved into its own crate during workspace creation to preserve
+`cargo run` from the workspace root; it remains a basic search
+command.
+
+For this transitional stage, the existing `PaperDownloader` contract
+is still in `paper-finder` and implemented by arXiv in
+`paper-providers`. Move it to `paper-parsing` as part of the parsing
+crate extraction.
 
 ## Crate Responsibilities
 
@@ -117,7 +133,8 @@ paper-server ──┘       ├──> paper-finder ─────> paper-mode
 
 More precisely:
 
-- `paper-finder` depends on `paper-models`.
+- `paper-finder` depends on `paper-models`; its shared `Error` is
+currently defined in the finder crate.
 - `paper-providers` depends on `paper-models` and implements traits
   declared by `paper-finder`.
 - `paper-parsing` depends on `paper-models`.
@@ -174,15 +191,15 @@ This keeps `paper-finder` and `paper-parsing` usable independently.
 Do not split all crates in one large change. Extract one boundary at a
 time while preserving the existing arXiv, Crossref, and mock tests.
 
-1. Convert the repository root to a Cargo workspace and move shared
+1. [x] Convert the repository root to a Cargo workspace and move shared
    types into `paper-models`.
-2. Extract provider contracts and implementations into
+2. [x] Extract provider contracts and implementations into
    `paper-finder` and `paper-providers`.
 3. Create `paper-parsing` and move downloading behind its public API.
 4. Add `paper-review` with a mock backend before configuring a live
    model provider.
 5. Add `paper-jobs` and exercise a fully mocked vertical pipeline.
-6. Move the current CLI into `paper-cli`.
+6. Extend `paper-cli` with search, download, and research commands.
 7. Add `paper-server` with REST and SSE; add sockets as a separate
    adapter when needed.
 8. Integrate Paper Orchestra through stable request/result models.

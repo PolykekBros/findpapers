@@ -1,6 +1,5 @@
-use findpapers::{
-    CrossrefClient, MockRequester, PaperLinkRel, PaperSearcher, SearchQuery, SortBy, SortOrder,
-};
+use paper_finder::{PaperLinkRel, PaperSearcher, SearchQuery, SortBy, SortOrder};
+use paper_providers::{CrossrefClient, MockRequester};
 
 const FIXTURE: &str = include_str!("fixtures/crossref_works.json");
 

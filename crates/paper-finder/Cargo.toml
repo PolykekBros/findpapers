@@ -1,0 +1,11 @@
+[package]
+name = "paper-finder"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+paper-models = { path = "../paper-models" }
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

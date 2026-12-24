@@ -1,7 +1,5 @@
-use findpapers::{
-    ArxivClient, MockRequester, Paper, PaperDownloader, PaperLink, PaperLinkRel, PaperSearcher,
-    SearchQuery,
-};
+use paper_finder::{Paper, PaperDownloader, PaperLink, PaperLinkRel, PaperSearcher, SearchQuery};
+use paper_providers::{ArxivClient, MockRequester};
 
 const FEED: &str = include_str!("fixtures/arxiv_feed.xml");
 

@@ -1,6 +1,7 @@
-use crate::{
-    Error, Paper, PaperLink, PaperLinkRel, PaperSearcher, Requester, ReqwestRequester, Result,
-    SearchQuery, SearchResults, SortBy, SortOrder,
+use crate::{Requester, ReqwestRequester};
+use paper_finder::{
+    Error, Paper, PaperLink, PaperLinkRel, PaperSearcher, Result, SearchFuture, SearchQuery,
+    SearchResults, SortBy, SortOrder,
 };
 use serde::Deserialize;
 use url::Url;
@@ -104,37 +105,43 @@ impl<R: Requester> CrossrefClient<R> {
 }
 
 impl<R: Requester> PaperSearcher for CrossrefClient<R> {
-    async fn search(&self, query: &SearchQuery) -> Result<SearchResults> {
-        let mut url = self.base_url.clone();
-        {
-            let mut pairs = url.query_pairs_mut();
-            pairs
-                .append_pair("query", &query.text)
-                .append_pair("rows", &query.max_results.unwrap_or(20).to_string())
-                .append_pair("offset", &query.start.unwrap_or(0).to_string());
-            let (sort_by, sort_order) = query
-                .sort
-                .unwrap_or((SortBy::Relevance, SortOrder::Descending));
-            pairs.append_pair("sort", crossref_sort(sort_by));
-            pairs.append_pair("order", crossref_order(sort_order));
-        }
+    fn provider_name(&self) -> &'static str {
+        "crossref"
+    }
 
-        let body = self.requester.get(&url).await?;
-        let response: Response =
-            serde_json::from_str(&body).map_err(|error| Error::Parse(error.to_string()))?;
-        let start = query.start.unwrap_or(0);
-        let items_per_page = query.max_results.unwrap_or(20);
+    fn search<'a>(&'a self, query: &'a SearchQuery) -> SearchFuture<'a> {
+        Box::pin(async move {
+            let mut url = self.base_url.clone();
+            {
+                let mut pairs = url.query_pairs_mut();
+                pairs
+                    .append_pair("query", &query.text)
+                    .append_pair("rows", &query.max_results.unwrap_or(20).to_string())
+                    .append_pair("offset", &query.start.unwrap_or(0).to_string());
+                let (sort_by, sort_order) = query
+                    .sort
+                    .unwrap_or((SortBy::Relevance, SortOrder::Descending));
+                pairs.append_pair("sort", crossref_sort(sort_by));
+                pairs.append_pair("order", crossref_order(sort_order));
+            }
 
-        Ok(SearchResults {
-            total_results: response.message.total_results,
-            start,
-            items_per_page,
-            papers: response
-                .message
-                .items
-                .into_iter()
-                .map(work_to_paper)
-                .collect(),
+            let body = self.requester.get(&url).await?;
+            let response: Response =
+                serde_json::from_str(&body).map_err(|error| Error::Parse(error.to_string()))?;
+            let start = query.start.unwrap_or(0);
+            let items_per_page = query.max_results.unwrap_or(20);
+
+            Ok(SearchResults {
+                total_results: response.message.total_results,
+                start,
+                items_per_page,
+                papers: response
+                    .message
+                    .items
+                    .into_iter()
+                    .map(work_to_paper)
+                    .collect(),
+            })
         })
     }
 }

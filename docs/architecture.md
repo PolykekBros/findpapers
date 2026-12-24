@@ -5,15 +5,21 @@
 
 ## Current Implementation
 
-The repository is currently a single Rust package. Its library has
-shared paper/search models, a `PaperSearcher` and `Requester`
-abstraction, arXiv and Crossref clients, mock helpers, and an arXiv
-PDF downloader. The CLI is a basic arXiv search command.
+The repository is a Cargo workspace with four crates:
 
-Current code is a working prototype for validating provider mappings
-and test seams. It is not yet a multi-provider research orchestrator,
-PDF text parser, LLM review pipeline, persistent job service, or
-network API.
+- `paper-models` — shared provider-independent paper/search models.
+- `paper-finder` — search coordination and contracts, shared errors,
+  downloader contract, and mock searcher.
+- `paper-providers` — arXiv and Crossref clients, HTTP requester, and
+  provider fixtures/tests.
+- `paper-cli` — the existing basic arXiv search command.
+
+The CLI remains the default workspace member, so `cargo run -- words`
+continues to work. arXiv PDF download is still available through the
+provider client. The finder can invoke registered providers and preserves each result
+or error separately. It does not yet deduplicate, rank, parse PDFs, or
+run a research/review pipeline. There is no persistent job service or
+network API yet.
 
 ## Target
 
@@ -33,9 +39,9 @@ paper-finder + paper-providers + paper-parsing + paper-review
 ```
 
 `paper-finder` defines the provider contract but does not depend on
-specific providers. The job/application layer assembles provider
-implementations. CLI and server are adapters over jobs, not locations
-for search, parsing, or agent logic.
+specific providers. `paper-providers` implements that contract, and
+the application layer will assemble provider implementations. CLI
+and server are adapters, not locations for parsing or agent logic.
 
 ## Boundaries
 
@@ -53,7 +59,7 @@ for search, parsing, or agent logic.
 
 ## Migration
 
-The next work is extraction, not a feature rewrite: establish the
-workspace, move shared types and existing providers while retaining
-the current behavior, then add parsing, review, jobs, and transport
-crates incrementally. See [roadmap.md](roadmap.md).
+The workspace, shared models, finder contracts, and existing provider
+implementations have been extracted while retaining fixture coverage.
+Next add the dedicated parsing crate, then review, jobs, and additional
+transport capabilities. See [roadmap.md](roadmap.md).

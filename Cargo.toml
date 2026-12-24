@@ -1,10 +1,18 @@
-[package]
-name = "findpapers"
+[workspace]
+members = [
+    "crates/paper-models",
+    "crates/paper-finder",
+    "crates/paper-providers",
+    "crates/paper-cli",
+]
+default-members = ["crates/paper-cli"]
+resolver = "2"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 
-[dependencies]
-anyhow = "1.0.98"
+[workspace.dependencies]
 reqwest = "0.12.22"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0"
@@ -12,6 +20,3 @@ serde-xml-rs = "0.8.1"
 thiserror = "2.0.16"
 tokio = { version = "1.46.1", features = ["full"] }
 url = "2.5.7"
-
-[dev-dependencies]
-tokio = "1.46.1"

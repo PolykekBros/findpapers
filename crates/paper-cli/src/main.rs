@@ -1,7 +1,8 @@
-use findpapers::{ArxivClient, PaperSearcher, SearchQuery};
+use paper_finder::{PaperSearcher, SearchQuery};
+use paper_providers::ArxivClient;
 
 #[tokio::main]
-async fn main() -> Result<(), findpapers::Error> {
+async fn main() -> Result<(), paper_finder::Error> {
     let text = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
     let text = if text.is_empty() {
         "electron".to_string()

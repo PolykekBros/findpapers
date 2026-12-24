@@ -10,12 +10,12 @@ crate responsibilities and dependency direction.
 
 ## Phase 1 — Workspace Foundations
 
-- [ ] Convert the root manifest to a Cargo workspace.
-- [ ] Extract `paper-models`.
-- [ ] Create `paper-finder` and move provider-independent search
+- [x] Convert the root manifest to a Cargo workspace.
+- [x] Extract `paper-models`.
+- [x] Create `paper-finder` and move provider-independent search
       contracts and orchestration there.
-- [ ] Create `paper-providers`; move arXiv and Crossref there.
-- [ ] Preserve fixture-based tests and ignored live tests.
+- [x] Create `paper-providers`; move arXiv and Crossref there.
+- [x] Preserve fixture-based tests and ignored live tests.
 
 ## Phase 2 — Paper Parsing
 

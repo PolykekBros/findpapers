@@ -15,9 +15,10 @@ tests are opt-in and must never be required by the normal test suite.
 - arXiv Atom and Crossref JSON responses live under `tests/fixtures/`.
 - Live provider tests carry `#[ignore]`.
 
-Run the normal suite with `cargo test`. Run live tests explicitly with
-`cargo test -- --ignored`, understanding that this requires network
-access.
+Run all workspace tests with `cargo test --workspace`. Run live
+provider tests explicitly with
+`cargo test -p paper-providers -- --ignored`, understanding that this
+requires network access.
 
 ## Workspace Test Placement
 

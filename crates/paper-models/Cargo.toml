@@ -1,0 +1,4 @@
+[package]
+name = "paper-models"
+version.workspace = true
+edition.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "paper-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "findpapers"
+path = "src/main.rs"
+
+[dependencies]
+paper-finder = { path = "../paper-finder" }
+paper-providers = { path = "../paper-providers" }
+tokio.workspace = true

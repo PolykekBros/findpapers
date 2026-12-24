@@ -5,24 +5,25 @@
 
 ## Current Providers
 
-The single-package prototype currently includes:
+The `paper-providers` crate currently includes:
 
 - **arXiv** — Atom search, ID/author/title/category helpers, and PDF
   link metadata.
 - **Crossref** — works search, bibliographic metadata, DOI, and
   available content links.
 
-Both clients map provider responses to shared models and accept an
-injected `Requester`. The production requester uses `reqwest`; fixture
-tests use a mock requester.
+Both clients map provider responses to `paper-models` and implement
+`paper-finder::PaperSearcher`. They accept an injected `Requester`.
+The production requester uses `reqwest`; fixture tests use a mock
+requester. The arXiv client also implements the current
+`paper-finder::PaperDownloader` contract; move this contract to
+`paper-parsing` when that crate is introduced.
 
-## Target Provider Crate
+## Provider Crate Boundaries
 
-During workspace extraction, provider implementations move to
-`paper-providers`. The `PaperSearcher` contract remains in
-`paper-finder`, and provider clients implement it. The finder
-coordinates supplied implementations without depending on provider
-types.
+The `PaperSearcher` contract lives in `paper-finder`, provider
+implementations live in `paper-providers`, and the finder coordinates
+supplied implementations without depending on provider types.
 
 Provider modules should:
 

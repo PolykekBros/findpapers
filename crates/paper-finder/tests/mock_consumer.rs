@@ -1,4 +1,4 @@
-use findpapers::{MockPaperSearcher, Paper, PaperSearcher, SearchQuery, SearchResults};
+use paper_finder::{MockPaperSearcher, Paper, PaperSearcher, SearchQuery, SearchResults};
 
 #[tokio::test]
 async fn mock_paper_searcher_returns_fixed_results() {
