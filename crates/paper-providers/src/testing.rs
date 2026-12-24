@@ -28,11 +28,4 @@ impl Requester for MockRequester {
             Ok((*self.body).clone())
         })
     }
-
-    fn get_bytes<'a>(&'a self, url: &'a Url) -> RequestFuture<'a, Vec<u8>> {
-        Box::pin(async move {
-            self.urls.lock().unwrap().push(url.clone());
-            Ok(self.body.as_bytes().to_vec())
-        })
-    }
 }

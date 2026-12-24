@@ -15,9 +15,8 @@ The `paper-providers` crate currently includes:
 Both clients map provider responses to `paper-models` and implement
 `paper-finder::PaperSearcher`. They accept an injected `Requester`.
 The production requester uses `reqwest`; fixture tests use a mock
-requester. The arXiv client also implements the current
-`paper-finder::PaperDownloader` contract; move this contract to
-`paper-parsing` when that crate is introduced.
+requester. PDF link selection and downloading are provider-independent
+and live in `paper-parsing`.
 
 ## Provider Crate Boundaries
 

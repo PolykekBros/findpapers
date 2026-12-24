@@ -8,12 +8,14 @@ next phases are in [docs/workspace-plan.md](docs/workspace-plan.md).
 
 - `paper-models` — shared paper and search models.
 - `paper-finder` — search contracts, per-provider search coordination,
-  shared errors, downloader contract, and mock searcher.
+  shared errors, and mock searcher.
 - `paper-providers` — arXiv and Crossref API clients, injected
   requester, mock requester, fixtures, and tests.
+- `paper-parsing` — injectable PDF downloading, text extraction,
+  heuristic sections, and numbered references.
 - `paper-cli` — basic arXiv search command.
 - The finder currently returns each provider's outcome separately;
-  ranking, deduplication, paper parsing, and research review are not
+  ranking, deduplication, LLM review, and job orchestration are not
   implemented yet.
 
 ## Workspace Layout
@@ -23,6 +25,7 @@ crates/
   paper-models/
   paper-finder/
   paper-providers/
+  paper-parsing/
   paper-cli/
 docs/
 ```

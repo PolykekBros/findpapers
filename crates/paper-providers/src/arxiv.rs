@@ -1,7 +1,7 @@
 use crate::{Requester, ReqwestRequester};
 use paper_finder::{
-    DownloadFuture, Error, Paper, PaperDownloader, PaperLink, PaperLinkRel, PaperSearcher, Result,
-    SearchFuture, SearchQuery, SearchResults, SortBy, SortOrder,
+    Error, Paper, PaperLink, PaperLinkRel, PaperSearcher, Result, SearchFuture, SearchQuery,
+    SearchResults, SortBy, SortOrder,
 };
 use serde::Deserialize;
 use url::Url;
@@ -168,21 +168,6 @@ impl<R: Requester> PaperSearcher for ArxivClient<R> {
                 query.sort,
             )
             .await
-        })
-    }
-}
-
-impl<R: Requester> PaperDownloader for ArxivClient<R> {
-    fn download<'a>(&'a self, paper: &'a Paper) -> DownloadFuture<'a> {
-        Box::pin(async move {
-            let pdf_link = paper
-                .links
-                .iter()
-                .find(|link| link.rel == PaperLinkRel::Pdf)
-                .ok_or_else(|| Error::Api(format!("paper {} has no PDF link", paper.id)))?;
-            let url =
-                Url::parse(&pdf_link.href).map_err(|error| Error::Parse(error.to_string()))?;
-            self.requester.get_bytes(&url).await
         })
     }
 }

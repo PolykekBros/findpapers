@@ -3,10 +3,11 @@
 [← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md) ·
 [architecture.md](architecture.md) · [testing.md](testing.md)
 
-The workspace now separates shared models, provider search, HTTP
-request, and paper download interfaces. Search/download contracts and
-shared errors currently live in `paper-finder`; the HTTP requester
-contract lives in `paper-providers`.
+The workspace separates shared models, provider search, HTTP request,
+and paper parsing interfaces. The search contract and shared errors
+live in `paper-finder`; the HTTP requester contract lives in
+`paper-providers`; downloading and parsing contracts live in
+`paper-parsing`.
 
 ## Current Search Contract
 
@@ -27,25 +28,36 @@ returns a separate success/error result for each provider.
 ```rust
 pub trait Requester {
     fn get<'a>(&'a self, url: &'a Url) -> RequestFuture<'a, String>;
-    fn get_bytes<'a>(&'a self, url: &'a Url) -> RequestFuture<'a, Vec<u8>>;
 }
 
 pub trait PaperDownloader {
-    fn download<'a>(&'a self, paper: &'a Paper) -> DownloadFuture<'a>;
+    fn download<'a>(&'a self, paper: &'a Paper) -> PdfFetchFuture<'a>;
+}
+
+pub trait PaperParser {
+    fn parse(&self, paper: Paper, pdf: &[u8]) -> Result<ParsedPaper>;
 }
 ```
 
 `ReqwestRequester` is the production HTTP implementation; test mocks
-return fixture content. arXiv implements `PaperDownloader` and selects
-a link marked as PDF. Move `PaperDownloader` and download behavior to
-`paper-parsing` when that crate is extracted.
+return fixture content. `PdfDownloader` selects a PDF link and uses an
+injectable fetcher; `PdfParser` extracts text and structural hints.
+
+```rust
+use paper_parsing::{PaperDownloader, PaperParser, PdfDownloader, PdfParser};
+
+let pdf_bytes = PdfDownloader::new().download(&paper).await?;
+let parsed = PdfParser::new().parse(paper, &pdf_bytes)?;
+```
 
 ## Current Models
 
 `Paper` contains provider identity, bibliographic fields, and links.
-`PaperLink` includes relation, URL, content type, and title. `SearchResults`
-contains papers plus total count and page information. See
-`crates/paper-models/src/lib.rs` for the concrete definitions.
+`PaperLink` includes relation, URL, content type, and title.
+`SearchResults` contains papers plus total count and page information.
+`ParsedPaper`, `PaperSection`, and `Reference` are owned by
+`paper-parsing`. See `crates/paper-models/src/lib.rs` for the shared
+metadata definitions.
 
 ## Target Ownership
 
@@ -53,7 +65,7 @@ contains papers plus total count and page information. See
 - `paper-finder`: `PaperSearcher` and search coordination interfaces.
 - `paper-providers`: implementations of provider search contracts.
 - `paper-parsing`: download, text extraction, and parsed-paper
-  contracts.
+  contracts (current).
 - `paper-review`: agent backend and structured review interfaces.
 - `paper-jobs`: pipeline and job lifecycle interfaces.
 
@@ -62,8 +74,7 @@ transport DTOs in `paper-server`, not domain crates.
 
 ## Async Trait Dispatch
 
-`PaperSearcher` and `Requester` use boxed `Send` futures so
-implementations can be stored behind trait objects in the current
-workspace. The downloader contract uses the same pattern. This keeps
-runtime provider registration possible without requiring an async
-trait macro.
+`PaperSearcher`, `Requester`, and `PaperDownloader` use boxed `Send`
+futures where asynchronous dispatch is needed. The PDF text parser is
+synchronous because extraction is local CPU work; job orchestration
+can move it to a blocking worker when added.

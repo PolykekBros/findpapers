@@ -27,19 +27,19 @@ public API.
 
 ## Current Progress
 
-The initial workspace extraction is complete: `paper-models`,
-`paper-finder`, `paper-providers`, and `paper-cli` exist. The finder
-invokes registered providers and returns a separate success or error
-for each, so one provider failure does not discard other outcomes.
-arXiv and Crossref fixture tests remain in the provider crate. The CLI
-was moved into its own crate during workspace creation to preserve
-`cargo run` from the workspace root; it remains a basic search
-command.
+The workspace foundations and paper parsing phases are complete:
+`paper-models`, `paper-finder`, `paper-providers`, `paper-parsing`, and
+`paper-cli` exist. The finder invokes registered providers and returns
+a separate success or error for each, so one provider failure does not
+discard other outcomes. arXiv and Crossref fixture tests remain in the
+provider crate. The CLI was moved into its own crate during workspace
+creation to preserve `cargo run` from the workspace root; it remains a
+basic search command.
 
-For this transitional stage, the existing `PaperDownloader` contract
-is still in `paper-finder` and implemented by arXiv in
-`paper-providers`. Move it to `paper-parsing` as part of the parsing
-crate extraction.
+`paper-parsing` owns `PaperDownloader`, injectable PDF fetching, PDF
+text extraction, best-effort common section detection, and extraction
+of numbered references. Heading and reference detection are
+heuristics, not a full scholarly document structure parser.
 
 ## Crate Responsibilities
 
@@ -137,7 +137,8 @@ More precisely:
 currently defined in the finder crate.
 - `paper-providers` depends on `paper-models` and implements traits
   declared by `paper-finder`.
-- `paper-parsing` depends on `paper-models`.
+- `paper-parsing` depends on `paper-models` and owns the download and
+  parsing contracts.
 - `paper-review` depends on `paper-models` and parsed-paper contracts
   from `paper-parsing`.
 - `paper-jobs` assembles finder, provider, parsing, review, and models.
@@ -195,7 +196,8 @@ time while preserving the existing arXiv, Crossref, and mock tests.
    types into `paper-models`.
 2. [x] Extract provider contracts and implementations into
    `paper-finder` and `paper-providers`.
-3. Create `paper-parsing` and move downloading behind its public API.
+3. [x] Create `paper-parsing` and move downloading behind its public
+   API.
 4. Add `paper-review` with a mock backend before configuring a live
    model provider.
 5. Add `paper-jobs` and exercise a fully mocked vertical pipeline.

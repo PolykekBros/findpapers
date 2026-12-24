@@ -1,4 +1,4 @@
-use paper_finder::{Paper, PaperDownloader, PaperLink, PaperLinkRel, PaperSearcher, SearchQuery};
+use paper_finder::{PaperLinkRel, PaperSearcher, SearchQuery};
 use paper_providers::{ArxivClient, MockRequester};
 
 const FEED: &str = include_str!("fixtures/arxiv_feed.xml");
@@ -39,34 +39,6 @@ async fn search_by_id_uses_id_list_parameter() {
         "2101.00001"
     );
     assert!(!url.query_pairs().any(|(key, _)| key == "search_query"));
-}
-
-#[tokio::test]
-async fn download_uses_the_pdf_link() {
-    let requester = MockRequester::new("%PDF-1.7 test bytes");
-    let client = ArxivClient::with_requester(requester.clone());
-    let paper = Paper {
-        id: "test".to_string(),
-        title: "Test".to_string(),
-        authors: Vec::new(),
-        summary: String::new(),
-        published: String::new(),
-        doi: None,
-        links: vec![PaperLink {
-            rel: PaperLinkRel::Pdf,
-            href: "https://export.arxiv.org/pdf/2101.00001".to_string(),
-            content_type: Some("application/pdf".to_string()),
-            title: Some("pdf".to_string()),
-        }],
-    };
-
-    let bytes = client.download(&paper).await.unwrap();
-
-    assert_eq!(bytes, b"%PDF-1.7 test bytes");
-    assert_eq!(
-        requester.urls()[0].as_str(),
-        "https://export.arxiv.org/pdf/2101.00001"
-    );
 }
 
 #[tokio::test]

@@ -2,11 +2,9 @@
 
 [← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md)
 
-The initial single-crate milestones are complete: shared search API,
-arXiv and Crossref providers, mocks and fixture tests, and arXiv PDF
-download. The next milestone is a workspace migration that preserves
-those behaviors. See [workspace-plan.md](workspace-plan.md) for
-crate responsibilities and dependency direction.
+Phase 1 workspace foundations and Phase 2 paper parsing are complete.
+See [workspace-plan.md](workspace-plan.md) for crate responsibilities
+and dependency direction.
 
 ## Phase 1 — Workspace Foundations
 
@@ -19,11 +17,11 @@ crate responsibilities and dependency direction.
 
 ## Phase 2 — Paper Parsing
 
-- [ ] Create `paper-parsing` as the public Rust API for download and
+- [x] Create `paper-parsing` as the public Rust API for download and
       parsing.
-- [ ] Add PDF text extraction and structured parsed-paper output.
-- [ ] Extract sections and references where possible.
-- [ ] Add parser fixtures and tests for malformed or text-poor PDFs.
+- [x] Add PDF text extraction and structured parsed-paper output.
+- [x] Extract sections and references where possible.
+- [x] Add parser fixtures and tests for malformed or text-poor PDFs.
 
 ## Phase 3 — Search Intelligence
 
@@ -52,8 +50,8 @@ crate responsibilities and dependency direction.
 
 ## Phase 6 — Interfaces
 
-- [ ] Move the existing CLI into `paper-cli` and expose search,
-      download, and research commands.
+- [x] Move the existing CLI into `paper-cli`.
+- [ ] Extend the CLI with download and research commands.
 - [ ] Create `paper-server` with REST job endpoints.
 - [ ] Stream progress with SSE; add WebSockets only if bidirectional
       interaction is needed.
