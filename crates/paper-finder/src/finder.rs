@@ -53,6 +53,13 @@ impl PaperFinder {
                 }),
             }
         }
+        RankedSearchResults {
+            results: Self::rank_papers(query, papers),
+            provider_errors,
+        }
+    }
+
+    pub fn rank_papers(query: &SearchQuery, papers: Vec<Paper>) -> SearchResults {
         let mut papers = papers
             .into_iter()
             .filter(|paper| {
@@ -118,14 +125,11 @@ impl PaperFinder {
         let papers = deduplicated;
         let total_results = papers.len();
 
-        RankedSearchResults {
-            results: SearchResults {
-                papers,
-                total_results,
-                start: 0,
-                items_per_page: total_results,
-            },
-            provider_errors,
+        SearchResults {
+            papers,
+            total_results,
+            start: 0,
+            items_per_page: total_results,
         }
     }
 }

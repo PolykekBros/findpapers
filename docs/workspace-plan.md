@@ -27,12 +27,12 @@ public API.
 
 ## Current Progress
 
-The workspace foundations, paper parsing, search intelligence, and
-review-agent interface phases are complete:
+The workspace foundations, paper parsing, search intelligence,
+review-agent interface, and research jobs phases are complete:
 `paper-models`, `paper-finder`, `paper-providers`, `paper-parsing`,
-`paper-review`, and `paper-cli` exist. The finder invokes registered
-providers and returns a separate success or error for each, so one
-provider failure does not discard other outcomes. Its ranked search
+`paper-review`, `paper-jobs`, and `paper-cli` exist. The finder invokes
+registered providers and returns a separate success or error for each,
+so one provider failure does not discard other outcomes. Its ranked search
 merges successful provider pages, deduplicates records, ranks
 deterministically, applies optional publication-date cutoffs, and
 includes provider failures in its result.
@@ -43,6 +43,10 @@ remains a basic arXiv search command. `paper-review` defines a typed
 `AgentBackend` and validates structured plans, evidence-backed paper
 reviews, literature synthesis, uncertainties, and citation matches
 against the supplied paper set. No live model provider is configured.
+`paper-jobs` composes those APIs behind an asynchronous job service,
+persists job states, events, failures, and artifact references in
+SQLite, stores generated files on disk, and supports cancellation at
+pipeline checkpoints. Its vertical tests use mocked components.
 
 `paper-parsing` owns `PaperDownloader`, injectable PDF fetching, PDF
 text extraction, best-effort common section detection, and extraction
@@ -212,7 +216,7 @@ time while preserving the existing arXiv, Crossref, and mock tests.
    rate limits, and finder ranking/deduplication/date filtering.
 5. [x] Add `paper-review` with a mock backend before configuring a live
    model provider.
-6. Add `paper-jobs` and exercise a fully mocked vertical pipeline.
+6. [x] Add `paper-jobs` and exercise a fully mocked vertical pipeline.
 7. Extend `paper-cli` with search, download, and research commands.
 8. Add `paper-server` with REST and SSE; add sockets as a separate
    adapter when needed.

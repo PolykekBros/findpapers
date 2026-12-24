@@ -1,0 +1,15 @@
+[package]
+name = "paper-jobs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+paper-finder = { path = "../paper-finder" }
+paper-models = { path = "../paper-models" }
+paper-parsing = { path = "../paper-parsing" }
+paper-review = { path = "../paper-review" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

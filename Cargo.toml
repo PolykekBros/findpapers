@@ -5,6 +5,7 @@ members = [
     "crates/paper-providers",
     "crates/paper-parsing",
     "crates/paper-review",
+    "crates/paper-jobs",
     "crates/paper-cli",
 ]
 default-members = ["crates/paper-cli"]
@@ -17,6 +18,7 @@ edition = "2024"
 [workspace.dependencies]
 pdf-extract = "0.12.1"
 reqwest = "0.12.22"
+rusqlite = { version = "0.37.0", features = ["bundled"] }
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0"
 serde-xml-rs = "0.8.1"

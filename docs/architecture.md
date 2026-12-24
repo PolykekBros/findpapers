@@ -5,7 +5,7 @@
 
 ## Current Implementation
 
-The repository is a Cargo workspace with six crates:
+The repository is a Cargo workspace with seven crates:
 
 - `paper-models` — shared provider-independent paper/search models.
 - `paper-finder` — search coordination, DOI/ID/title-year
@@ -17,6 +17,9 @@ The repository is a Cargo workspace with six crates:
   sections, and numbered reference extraction.
 - `paper-review` — typed agent-backend contract and validated
   evidence-grounded review outputs.
+- `paper-jobs` — asynchronous research-job orchestration, SQLite
+  lifecycle/progress persistence, cancellation, and filesystem
+  artifacts.
 - `paper-cli` — the existing basic arXiv search command.
 
 The CLI remains the default workspace member, so `cargo run -- words`
@@ -25,9 +28,12 @@ preserves each result or error separately. Its ranked search merges
 successful provider pages,
 deduplicates records, and reports provider failures. Parsing extracts
 text and heuristically identifies common headings and numbered
-references. LLM review, persistent jobs, and a network API are not
-connected; `paper-review` currently exposes a backend interface and
-validation layer, but no live model client.
+references. Research jobs compose planning, provider search, download,
+parsing, review, and citation verification. Job records and events are
+stored in SQLite; generated brief, result, parsed-text, and report
+artifacts are stored on the filesystem. `paper-review` exposes a
+backend interface and validation layer, but no live model client. The
+CLI does not yet expose the job pipeline, and no network API exists.
 
 ## Target
 
@@ -68,6 +74,7 @@ and server are adapters, not locations for parsing or agent logic.
 ## Migration
 
 The workspace, shared models, finder contracts, provider
-implementations, parsing crate, search-intelligence features, and
-review interface have been extracted while preserving fixture coverage.
-Next add job orchestration. See [roadmap.md](roadmap.md).
+implementations, parsing crate, search-intelligence features, review
+interface, and research-job orchestration have been extracted while
+preserving fixture coverage. See [roadmap.md](roadmap.md) for the next
+interface phase.

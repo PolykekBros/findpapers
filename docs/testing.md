@@ -21,6 +21,9 @@ tests are opt-in and must never be required by the normal test suite.
   citation checks without model credentials.
 - `paper-parsing` uses synthetic valid, blank, and malformed PDF
   inputs to test extraction and errors without network access.
+- `paper-jobs` uses fixture searchers, a fixed downloader/parser, and
+  a mock agent backend to test completion, artifact persistence,
+  partial provider failures, and cancellation without network access.
 - Live provider tests carry `#[ignore]`.
 
 Run all workspace tests with `cargo test --workspace`. Run live
@@ -39,8 +42,8 @@ requires network access.
   licensed or synthetic documents.
 - Agent prompt/output schema tests use a mock backend in
   `paper-review`.
-- Pipeline tests in `paper-jobs` inject mock finder, parser, and
-  reviewer components.
+- Pipeline tests in `paper-jobs` inject mock searchers, downloader,
+  parser, and reviewer components.
 - CLI/server tests exercise their adapters without live external
   providers or model credentials.
 

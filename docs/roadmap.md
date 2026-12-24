@@ -2,8 +2,8 @@
 
 [← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md)
 
-Phases 1–4 (workspace foundations, paper parsing, search intelligence,
-and review agents) are complete.
+Phases 1–5 (workspace foundations, paper parsing, search intelligence,
+review agents, and research jobs) are complete.
 See [workspace-plan.md](workspace-plan.md) for crate responsibilities
 and dependency direction.
 
@@ -43,11 +43,11 @@ and dependency direction.
 
 ## Phase 5 — Research Jobs
 
-- [ ] Create `paper-jobs` to compose finding, parsing, and review.
-- [ ] Add job status, progress events, cancellation, and partial
+- [x] Create `paper-jobs` to compose finding, parsing, and review.
+- [x] Add job status, progress events, cancellation, and partial
       failure reporting.
-- [ ] Start with SQLite job state and filesystem artifacts.
-- [ ] Add end-to-end tests with mocked providers, parser, and agent.
+- [x] Start with SQLite job state and filesystem artifacts.
+- [x] Add end-to-end tests with mocked providers, parser, and agent.
 
 ## Phase 6 — Interfaces
 

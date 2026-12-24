@@ -16,11 +16,14 @@ next phases are in [docs/workspace-plan.md](docs/workspace-plan.md).
   heuristic sections, and numbered references.
 - `paper-review` — provider-independent agent contract, structured
   research plans/reviews/synthesis, and evidence/citation validation.
+- `paper-jobs` — asynchronous research pipeline, SQLite job lifecycle,
+  cancellation, partial failures, and filesystem artifacts.
 - `paper-cli` — basic arXiv search command.
 - The finder returns per-provider outcomes and also offers a ranked,
   deduplicated aggregate.
 - `paper-review` has a mock backend and validation layer; no live LLM
-  backend or job orchestration is implemented yet.
+  backend is configured. The job pipeline is available through
+  `paper-jobs`, but is not yet exposed by the CLI or a server.
 
 ## Workspace Layout
 
@@ -31,6 +34,7 @@ crates/
   paper-providers/
   paper-parsing/
   paper-review/
+  paper-jobs/
   paper-cli/
 docs/
 ```
@@ -53,6 +57,7 @@ docs/
 ```sh
 cargo build
 cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p paper-providers -- --ignored # optional live tests
 ```
 
