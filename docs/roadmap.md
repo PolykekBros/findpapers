@@ -2,7 +2,8 @@
 
 [← agents.md](../agents.md) · [workspace-plan.md](workspace-plan.md)
 
-Phase 1 workspace foundations and Phase 2 paper parsing are complete.
+Phases 1–3 (workspace foundations, paper parsing, and search
+intelligence) are complete.
 See [workspace-plan.md](workspace-plan.md) for crate responsibilities
 and dependency direction.
 
@@ -25,11 +26,11 @@ and dependency direction.
 
 ## Phase 3 — Search Intelligence
 
-- [ ] Add Semantic Scholar and OpenAlex providers.
-- [ ] Add pagination and provider-aware rate limiting.
-- [ ] Deduplicate by DOI and stable provider identifiers, with
+- [x] Add Semantic Scholar and OpenAlex providers.
+- [x] Add provider pagination and provider-aware rate limiting.
+- [x] Deduplicate by DOI and stable provider identifiers, with
       conservative title/year matching as fallback.
-- [ ] Add deterministic ranking and date-cutoff filtering.
+- [x] Add deterministic ranking and date-cutoff filtering.
 
 ## Phase 4 — Review Agents
 

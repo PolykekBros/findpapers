@@ -1,0 +1,26 @@
+{
+  "total": 23,
+  "offset": 20,
+  "data": [
+    {
+      "paperId": "s2-paper-1",
+      "title": "A Semantic Scholar Test Paper",
+      "abstract": "A fixture abstract.",
+      "authors": [
+        {
+          "authorId": "author-1",
+          "name": "Ada Lovelace"
+        }
+      ],
+      "year": 2024,
+      "externalIds": {
+        "DOI": "10.1234/semanticscholar"
+      },
+      "openAccessPdf": {
+        "url": "https://example.org/semantic.pdf",
+        "status": "GREEN"
+      },
+      "url": "https://www.semanticscholar.org/paper/s2-paper-1"
+    }
+  ]
+}

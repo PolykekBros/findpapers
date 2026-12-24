@@ -1,12 +1,14 @@
-use crate::{Requester, ReqwestRequester};
+use crate::{RateLimitedRequester, Requester, ReqwestRequester};
 use paper_finder::{
     Error, Paper, PaperLink, PaperLinkRel, PaperSearcher, Result, SearchFuture, SearchQuery,
     SearchResults, SortBy, SortOrder,
 };
 use serde::Deserialize;
+use std::time::Duration;
 use url::Url;
 
 const API_URL: &str = "https://export.arxiv.org/api/query";
+const MINIMUM_REQUEST_INTERVAL: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Deserialize)]
 struct Author {
@@ -56,21 +58,21 @@ struct Feed {
     items_per_page: usize,
 }
 
-pub struct ArxivClient<R = ReqwestRequester> {
+pub struct ArxivClient<R = RateLimitedRequester<ReqwestRequester>> {
     requester: R,
     base_url: Url,
 }
 
-impl Default for ArxivClient<ReqwestRequester> {
+impl Default for ArxivClient<RateLimitedRequester<ReqwestRequester>> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl ArxivClient<ReqwestRequester> {
+impl ArxivClient<RateLimitedRequester<ReqwestRequester>> {
     pub fn new() -> Self {
         Self {
-            requester: ReqwestRequester::new(),
+            requester: RateLimitedRequester::new(ReqwestRequester::new(), MINIMUM_REQUEST_INTERVAL),
             base_url: Url::parse(API_URL).expect("built-in arXiv URL is valid"),
         }
     }

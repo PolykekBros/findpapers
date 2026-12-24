@@ -7,15 +7,16 @@ next phases are in [docs/workspace-plan.md](docs/workspace-plan.md).
 ## Current Status
 
 - `paper-models` — shared paper and search models.
-- `paper-finder` — search contracts, per-provider search coordination,
-  shared errors, and mock searcher.
-- `paper-providers` — arXiv and Crossref API clients, injected
-  requester, mock requester, fixtures, and tests.
+- `paper-finder` — search contracts, per-provider coordination,
+  deduplication, deterministic ranking/date filtering, shared errors,
+  and mock searcher.
+- `paper-providers` — arXiv, Crossref, Semantic Scholar, and OpenAlex
+  clients, injected/rate-limited requesters, fixtures, and tests.
 - `paper-parsing` — injectable PDF downloading, text extraction,
   heuristic sections, and numbered references.
 - `paper-cli` — basic arXiv search command.
-- The finder currently returns each provider's outcome separately;
-  ranking, deduplication, LLM review, and job orchestration are not
+- The finder returns per-provider outcomes and also offers a ranked,
+  deduplicated aggregate; LLM review and job orchestration are not
   implemented yet.
 
 ## Workspace Layout

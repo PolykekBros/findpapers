@@ -13,7 +13,7 @@ such as CLI and HTTP/WebSocket APIs remain separate applications.
 crates/
   paper-models/       Shared provider-independent domain types
   paper-finder/       Search coordination, deduplication, and ranking
-  paper-providers/    arXiv, Crossref, OpenAlex, and other API adapters
+  paper-providers/    arXiv, Crossref, Semantic Scholar, OpenAlex, and others
   paper-parsing/      Downloading and parsing paper documents
   paper-review/       LLM-backed planning, review, and synthesis
   paper-jobs/         Pipeline, job state, storage, and progress events
@@ -27,14 +27,18 @@ public API.
 
 ## Current Progress
 
-The workspace foundations and paper parsing phases are complete:
+The workspace foundations, paper parsing, and search intelligence
+phases are complete:
 `paper-models`, `paper-finder`, `paper-providers`, `paper-parsing`, and
 `paper-cli` exist. The finder invokes registered providers and returns
 a separate success or error for each, so one provider failure does not
-discard other outcomes. arXiv and Crossref fixture tests remain in the
-provider crate. The CLI was moved into its own crate during workspace
-creation to preserve `cargo run` from the workspace root; it remains a
-basic search command.
+discard other outcomes. Its ranked search merges successful provider
+pages, deduplicates records, ranks deterministically, applies optional
+publication-date cutoffs, and includes provider failures in its result.
+arXiv, Crossref, Semantic Scholar, and OpenAlex fixture tests live in
+the provider crate. The CLI was moved into its own crate during
+workspace creation to preserve `cargo run` from the workspace root; it
+remains a basic arXiv search command.
 
 `paper-parsing` owns `PaperDownloader`, injectable PDF fetching, PDF
 text extraction, best-effort common section detection, and extraction
@@ -65,9 +69,9 @@ not construct or depend on specific API clients.
 ### `paper-providers`
 
 Own academic API implementations. Each provider translates its native
-request and response formats to `paper-models` types. Initial
-implementations are arXiv and Crossref; planned additions include
-Semantic Scholar, OpenAlex, and PubMed.
+request and response formats to `paper-models` types. Implementations
+are arXiv, Crossref, Semantic Scholar, and OpenAlex; PubMed remains a
+planned addition.
 
 This crate implements the search contract from `paper-finder` and
 depends on `paper-models`. Provider-specific response structures stay
@@ -198,13 +202,15 @@ time while preserving the existing arXiv, Crossref, and mock tests.
    `paper-finder` and `paper-providers`.
 3. [x] Create `paper-parsing` and move downloading behind its public
    API.
-4. Add `paper-review` with a mock backend before configuring a live
+4. [x] Add Semantic Scholar and OpenAlex, provider pagination and
+   rate limits, and finder ranking/deduplication/date filtering.
+5. Add `paper-review` with a mock backend before configuring a live
    model provider.
-5. Add `paper-jobs` and exercise a fully mocked vertical pipeline.
-6. Extend `paper-cli` with search, download, and research commands.
-7. Add `paper-server` with REST and SSE; add sockets as a separate
+6. Add `paper-jobs` and exercise a fully mocked vertical pipeline.
+7. Extend `paper-cli` with search, download, and research commands.
+8. Add `paper-server` with REST and SSE; add sockets as a separate
    adapter when needed.
-8. Integrate Paper Orchestra through stable request/result models.
+9. Integrate Paper Orchestra through stable request/result models.
 
 Each phase should preserve independent crate builds, fixture-based
 tests, and opt-in live API tests.

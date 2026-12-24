@@ -20,8 +20,16 @@ pub trait PaperSearcher {
 
 `SearchQuery` is provider-independent. Provider clients translate it
 to native query syntax and return shared `Paper` values with
-pagination metadata. `PaperFinder` invokes registered searchers and
-returns a separate success/error result for each provider.
+pagination metadata. `max_results` and `start` describe a page for each
+provider; providers may apply their own page-size ceilings. The optional
+`published_since` cutoff is applied locally by the ranked finder.
+`PaperFinder::search` returns a separate success/error result for each
+provider. `search_ranked` merges successful pages and retains provider
+errors alongside its ranked results.
+
+`DateCutoff::new(year, month, day)` validates calendar values. Omitting
+month or day makes the cutoff start at January 1 or the first of that
+month, respectively.
 
 ## Current Request and Download Contracts
 
@@ -58,6 +66,13 @@ let parsed = PdfParser::new().parse(paper, &pdf_bytes)?;
 `ParsedPaper`, `PaperSection`, and `Reference` are owned by
 `paper-parsing`. See `crates/paper-models/src/lib.rs` for the shared
 metadata definitions.
+
+The ranked finder sorts by a deterministic lexical score (query-term
+matches in title, then abstract, with a phrase boost) and stable tie
+breakers. It deduplicates normalized DOIs and exact provider IDs; exact
+normalized title plus publication year is a conservative fallback.
+Date cutoffs are inclusive. Papers with missing or unrecognized dates
+are excluded when a cutoff is set.
 
 ## Target Ownership
 

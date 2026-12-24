@@ -1,12 +1,14 @@
-use crate::{Requester, ReqwestRequester};
+use crate::{RateLimitedRequester, Requester, ReqwestRequester};
 use paper_finder::{
     Error, Paper, PaperLink, PaperLinkRel, PaperSearcher, Result, SearchFuture, SearchQuery,
     SearchResults, SortBy, SortOrder,
 };
 use serde::Deserialize;
+use std::time::Duration;
 use url::Url;
 
 const API_URL: &str = "https://api.crossref.org/works";
+const MINIMUM_REQUEST_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Deserialize)]
 struct Response {
@@ -67,21 +69,21 @@ struct WorkLink {
     content_type: Option<String>,
 }
 
-pub struct CrossrefClient<R = ReqwestRequester> {
+pub struct CrossrefClient<R = RateLimitedRequester<ReqwestRequester>> {
     requester: R,
     base_url: Url,
 }
 
-impl Default for CrossrefClient<ReqwestRequester> {
+impl Default for CrossrefClient<RateLimitedRequester<ReqwestRequester>> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl CrossrefClient<ReqwestRequester> {
+impl CrossrefClient<RateLimitedRequester<ReqwestRequester>> {
     pub fn new() -> Self {
         Self {
-            requester: ReqwestRequester::new(),
+            requester: RateLimitedRequester::new(ReqwestRequester::new(), MINIMUM_REQUEST_INTERVAL),
             base_url: Url::parse(API_URL).expect("built-in Crossref URL is valid"),
         }
     }

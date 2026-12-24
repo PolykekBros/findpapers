@@ -9,11 +9,13 @@ tests are opt-in and must never be required by the normal test suite.
 ## Current Tests
 
 - `MockRequester` returns canned response bodies and records requested
-  URLs.
+  URLs and request times.
 - `MockPaperSearcher` returns a fixed `SearchResults` for consumer
   tests.
-- arXiv Atom and Crossref JSON responses live under
+- arXiv Atom and provider JSON responses live under
   `crates/paper-providers/tests/fixtures/`.
+- Semantic Scholar and OpenAlex mapping/pagination tests use fixtures;
+  rate-limit spacing is tested with concurrent mocked requests.
 - `paper-parsing` uses synthetic valid, blank, and malformed PDF
   inputs to test extraction and errors without network access.
 - Live provider tests carry `#[ignore]`.
@@ -27,8 +29,9 @@ requires network access.
 
 - Provider mapping and query-parameter tests live with
   `paper-providers`, using small fixtures.
-- Deduplication, ranking, pagination, and provider-failure behavior
-  live with `paper-finder`.
+- Deduplication, ranking, date cutoffs, and provider-failure behavior
+  live with `paper-finder`; provider pagination tests live alongside
+  each provider.
 - Download and parser tests live with `paper-parsing`; use small
   licensed or synthetic documents.
 - Agent prompt/output schema tests use a mock backend in

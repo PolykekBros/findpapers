@@ -11,12 +11,31 @@ The `paper-providers` crate currently includes:
   link metadata.
 - **Crossref** — works search, bibliographic metadata, DOI, and
   available content links.
+- **Semantic Scholar** — paper search, DOI and author metadata, and
+  open-access PDF links.
+- **OpenAlex** — works search, DOI and author metadata, reconstructed
+  abstracts, and open-access locations.
 
-Both clients map provider responses to `paper-models` and implement
+All clients map provider responses to `paper-models` and implement
 `paper-finder::PaperSearcher`. They accept an injected `Requester`.
-The production requester uses `reqwest`; fixture tests use a mock
-requester. PDF link selection and downloading are provider-independent
-and live in `paper-parsing`.
+Production clients use provider-specific minimum request intervals
+(arXiv 3s, Crossref 1s, Semantic Scholar 3s, OpenAlex 100ms) through
+`RateLimitedRequester`; callers supplying a custom requester can wrap it
+with their own interval. Fixture tests use a mock requester. PDF link
+selection and downloading are provider-independent and live in
+`paper-parsing`.
+
+Semantic Scholar requests up to 100 results per page and uses its
+offset/limit pagination. OpenAlex requests up to 100 results per page
+and maps the zero-based `start` offset to its one-based page number;
+returned metadata reports the actual page start. OpenAlex basic
+page-based access is limited to the first 10,000 results; deeper cursor
+pagination is not exposed yet. Its public API does not require a key for
+basic use. The client does not expose OpenAlex's paid-plan updated-date
+sort and returns an explicit error if requested. Semantic Scholar's
+public search endpoint is used without a key; clients needing
+authenticated quotas should provide a requester that adds their
+credentials.
 
 ## Provider Crate Boundaries
 
@@ -43,6 +62,5 @@ Provider modules should:
 6. Document credentials, quotas, attribution, and supported query
    features.
 
-Planned candidates include Semantic Scholar, OpenAlex, and PubMed.
-Build and test each provider independently before wiring it into a
-research job configuration.
+PubMed remains a planned candidate. Build and test each provider
+independently before wiring it into a research job configuration.

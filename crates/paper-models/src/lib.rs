@@ -32,12 +32,64 @@ impl fmt::Display for SortOrder {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DateCutoff {
+    year: u16,
+    month: Option<u8>,
+    day: Option<u8>,
+}
+
+impl DateCutoff {
+    pub fn new(year: u16, month: Option<u8>, day: Option<u8>) -> Option<Self> {
+        if year == 0 || day.is_some() && month.is_none() {
+            return None;
+        }
+
+        if let Some(month) = month {
+            if !(1..=12).contains(&month) {
+                return None;
+            }
+            if let Some(day) = day {
+                let days_in_month = match month {
+                    2 if is_leap_year(year) => 29,
+                    2 => 28,
+                    4 | 6 | 9 | 11 => 30,
+                    _ => 31,
+                };
+                if day == 0 || day > days_in_month {
+                    return None;
+                }
+            }
+        }
+
+        Some(Self { year, month, day })
+    }
+
+    pub const fn year(self) -> u16 {
+        self.year
+    }
+
+    pub const fn month(self) -> Option<u8> {
+        self.month
+    }
+
+    pub const fn day(self) -> Option<u8> {
+        self.day
+    }
+}
+
+#[allow(clippy::manual_is_multiple_of)]
+fn is_leap_year(year: u16) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchQuery {
     pub text: String,
     pub max_results: Option<usize>,
     pub start: Option<usize>,
     pub sort: Option<(SortBy, SortOrder)>,
+    pub published_since: Option<DateCutoff>,
 }
 
 impl SearchQuery {
@@ -47,6 +99,7 @@ impl SearchQuery {
             max_results: None,
             start: None,
             sort: None,
+            published_since: None,
         }
     }
 
@@ -62,6 +115,11 @@ impl SearchQuery {
 
     pub fn sort(mut self, sort_by: SortBy, sort_order: SortOrder) -> Self {
         self.sort = Some((sort_by, sort_order));
+        self
+    }
+
+    pub fn published_since(mut self, cutoff: DateCutoff) -> Self {
+        self.published_since = Some(cutoff);
         self
     }
 }

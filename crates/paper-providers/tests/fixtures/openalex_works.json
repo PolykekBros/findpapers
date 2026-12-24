@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "count": 48,
+    "page": 3,
+    "per_page": 5
+  },
+  "results": [
+    {
+      "id": "https://openalex.org/W123456789",
+      "doi": "https://doi.org/10.1234/openalex",
+      "title": "A Study on Graphs Finds Patterns in Networks",
+      "authorships": [
+        {
+          "author": {
+            "display_name": "Grace Hopper"
+          }
+        }
+      ],
+      "publication_date": "2024-06-07",
+      "publication_year": 2024,
+      "abstract_inverted_index": {
+        "patterns": [5],
+        "A": [0],
+        "in": [6],
+        "Graphs": [3],
+        "Networks": [7],
+        "Study": [1],
+        "finds": [4],
+        "on": [2]
+      },
+      "best_oa_location": {
+        "landing_page_url": "https://example.org/openalex",
+        "pdf_url": "https://example.org/openalex.pdf"
+      },
+      "primary_location": {
+        "landing_page_url": "https://example.org/openalex"
+      }
+    }
+  ]
+}
