@@ -55,3 +55,19 @@ cargo test -- --ignored # optional live provider tests
 ```
 
 Normal tests do not require network access.
+
+## Change and Commit Discipline
+
+- Treat each completed user-requested task or meaningful milestone as
+  a reviewable unit; do not accumulate unrelated finished work.
+- After implementation and relevant validation, commit the task's
+  changes in a focused commit.
+- Review the staged diff and stage only files belonging to that task;
+  preserve unrelated or pre-existing worktree changes.
+- Use a concise Conventional Commit message and include:
+
+  ```text
+  Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+  ```
+
+- Report the commit hash and validation outcome in the task handoff.
