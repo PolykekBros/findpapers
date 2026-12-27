@@ -19,6 +19,11 @@ struct ActiveJob {
     status: watch::Sender<JobStatus>,
 }
 
+struct JobInput {
+    prompt: String,
+    model: Option<String>,
+}
+
 pub struct ResearchJobService<B, D, P> {
     components: Arc<Components<B, D, P>>,
     store: Arc<SqliteJobStore>,
@@ -56,10 +61,26 @@ where
     }
 
     pub async fn submit(&self, prompt: impl Into<String>) -> Result<i64> {
+        self.submit_with_model(prompt, None).await
+    }
+
+    pub async fn submit_with_model(
+        &self,
+        prompt: impl Into<String>,
+        model: Option<String>,
+    ) -> Result<i64> {
         let prompt = prompt.into();
         if prompt.trim().is_empty() {
             return Err(JobError::InvalidRequest(
                 "research prompt must not be empty".to_string(),
+            ));
+        }
+        if model
+            .as_deref()
+            .is_some_and(|model| model.trim().is_empty() || model.trim() != model)
+        {
+            return Err(JobError::InvalidRequest(
+                "model must not be empty or contain surrounding whitespace".to_string(),
             ));
         }
         let job_id = self.store.create_job(&prompt)?;
@@ -79,11 +100,15 @@ where
         let active = Arc::clone(&self.active);
         let worker_errors = Arc::clone(&self.worker_errors);
         let prompt_for_worker = prompt.clone();
+        let model_for_worker = model;
         let worker_status = status.clone();
         let worker = tokio::spawn(async move {
             run_pipeline(
                 job_id,
-                prompt_for_worker,
+                JobInput {
+                    prompt: prompt_for_worker,
+                    model: model_for_worker,
+                },
                 components,
                 store,
                 artifacts,
@@ -213,7 +238,7 @@ where
 
 async fn run_pipeline<B, D, P>(
     job_id: i64,
-    prompt: String,
+    input: JobInput,
     components: Arc<Components<B, D, P>>,
     store: Arc<SqliteJobStore>,
     artifacts: Arc<FilesystemArtifactStore>,
@@ -225,6 +250,7 @@ where
     D: PaperDownloader + Send + Sync + 'static,
     P: PaperParser + Send + Sync + 'static,
 {
+    let JobInput { prompt, model } = input;
     store.set_status(job_id, JobStatus::Running, None)?;
     status.send_replace(JobStatus::Running);
     store.append_event(
@@ -245,7 +271,11 @@ where
         JobStage::Planning,
         "Planning research tasks",
     )?;
-    let brief = match components.reviewer.plan(&prompt).await {
+    let planning = match model.as_deref() {
+        Some(model) => components.reviewer.plan_with_model(&prompt, model).await,
+        None => components.reviewer.plan(&prompt).await,
+    };
+    let brief = match planning {
         Ok(brief) => brief,
         Err(error) => {
             record_failure(
@@ -428,11 +458,21 @@ where
         JobStage::Reviewing,
         "Reviewing papers, synthesizing themes, and checking references",
     )?;
-    let report = match components
-        .reviewer
-        .review_literature(&brief, &parsed_papers)
-        .await
-    {
+    let review = match model.as_deref() {
+        Some(model) => {
+            components
+                .reviewer
+                .review_literature_with_model(&brief, &parsed_papers, model)
+                .await
+        }
+        None => {
+            components
+                .reviewer
+                .review_literature(&brief, &parsed_papers)
+                .await
+        }
+    };
+    let report = match review {
         Ok(report) => report,
         Err(error) => {
             record_failure(

@@ -38,11 +38,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             download(&query, output).await
         }
         "research" => {
-            let prompt = join_args(&args[1..]);
+            let (prompt, model) = parse_model_option(&args[1..])?;
             if prompt.is_empty() {
                 return Err("research requires a prompt".into());
             }
-            research(&prompt).await
+            research(&prompt, model.as_deref()).await
         }
         _ => search(&join_args(&args)).await,
     }
@@ -86,7 +86,7 @@ async fn download(query: &str, output: Option<PathBuf>) -> Result<(), Box<dyn Er
     Ok(())
 }
 
-async fn research(prompt: &str) -> Result<(), Box<dyn Error>> {
+async fn research(prompt: &str, model: Option<&str>) -> Result<(), Box<dyn Error>> {
     let base_url = std::env::var("PAPERS_SERVER_URL")
         .map_err(|_| "PAPERS_SERVER_URL must point to a paper-server instance")?;
     let api_key = std::env::var("PAPERS_API_KEY")
@@ -96,7 +96,10 @@ async fn research(prompt: &str) -> Result<(), Box<dyn Error>> {
     let create_response = http
         .post(format!("{base_url}/jobs"))
         .bearer_auth(&api_key)
-        .json(&serde_json::json!({ "prompt": prompt }))
+        .json(&match model {
+            Some(model) => serde_json::json!({ "prompt": prompt, "model": model }),
+            None => serde_json::json!({ "prompt": prompt }),
+        })
         .send()
         .await?
         .error_for_status()?;
@@ -157,6 +160,26 @@ fn parse_output_option(args: &[String]) -> Result<(String, Option<PathBuf>), Box
     Ok((query.join(" "), output))
 }
 
+fn parse_model_option(args: &[String]) -> Result<(String, Option<String>), Box<dyn Error>> {
+    let mut prompt = Vec::new();
+    let mut model = None;
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--model" {
+            let value = args.get(index + 1).ok_or("--model requires a model name")?;
+            if value.trim().is_empty() || value.trim() != value {
+                return Err("--model must not be empty or contain surrounding whitespace".into());
+            }
+            model = Some(value.clone());
+            index += 2;
+        } else {
+            prompt.push(args[index].as_str());
+            index += 1;
+        }
+    }
+    Ok((prompt.join(" ").trim().to_string(), model))
+}
+
 fn default_pdf_path(paper_id: &str) -> PathBuf {
     let id = paper_id.rsplit('/').next().unwrap_or(paper_id);
     let safe_name = id
@@ -190,7 +213,7 @@ fn is_terminal(status: JobStatus) -> bool {
 
 fn print_usage() {
     println!(
-        "Usage:\n  findpapers [search] <query>\n  findpapers download <query> [--output <file.pdf>]\n  findpapers research <prompt>\n\nResearch requires PAPERS_SERVER_URL and PAPERS_API_KEY."
+        "Usage:\n  findpapers [search] <query>\n  findpapers download <query> [--output <file.pdf>]\n  findpapers research <prompt> [--model <model-id>]\n\nResearch requires PAPERS_SERVER_URL and PAPERS_API_KEY. The optional model overrides the server default."
     );
 }
 
@@ -213,5 +236,13 @@ mod tests {
         let (query, output) = parse_output_option(&args).unwrap();
         assert_eq!(query, "deep learning");
         assert_eq!(output, Some(PathBuf::from("saved.pdf")));
+    }
+
+    #[test]
+    fn parses_research_model_without_consuming_prompt_words() {
+        let args = ["review", "--model", "openai/gpt-4.1", "recent papers"].map(str::to_string);
+        let (prompt, model) = parse_model_option(&args).unwrap();
+        assert_eq!(prompt, "review recent papers");
+        assert_eq!(model.as_deref(), Some("openai/gpt-4.1"));
     }
 }

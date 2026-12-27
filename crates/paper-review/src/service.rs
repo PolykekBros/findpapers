@@ -24,23 +24,53 @@ impl<B: AgentBackend> PaperReviewService<B> {
     }
 
     pub async fn plan(&self, prompt: &str) -> Result<ResearchBrief> {
+        self.plan_using(prompt, None).await
+    }
+
+    pub async fn plan_with_model(&self, prompt: &str, model: &str) -> Result<ResearchBrief> {
+        self.plan_using(prompt, Some(model)).await
+    }
+
+    async fn plan_using(&self, prompt: &str, model: Option<&str>) -> Result<ResearchBrief> {
         if prompt.trim().is_empty() {
             return Err(ReviewError::InvalidInput(
                 "research prompt must not be empty".to_string(),
             ));
         }
-        let brief = self.backend.plan(prompt).await?;
+        let brief = match model {
+            Some(model) => self.backend.plan_with_model(prompt, model).await?,
+            None => self.backend.plan(prompt).await?,
+        };
         validate_brief(&brief)?;
         Ok(brief)
     }
 
     pub async fn review_paper(&self, paper: &ParsedPaper) -> Result<PaperReview> {
+        self.review_paper_using(paper, None).await
+    }
+
+    pub async fn review_paper_with_model(
+        &self,
+        paper: &ParsedPaper,
+        model: &str,
+    ) -> Result<PaperReview> {
+        self.review_paper_using(paper, Some(model)).await
+    }
+
+    async fn review_paper_using(
+        &self,
+        paper: &ParsedPaper,
+        model: Option<&str>,
+    ) -> Result<PaperReview> {
         if paper.paper.id.trim().is_empty() || paper.text.trim().is_empty() {
             return Err(ReviewError::InvalidInput(
                 "parsed paper must have a non-empty ID and text".to_string(),
             ));
         }
-        let review = self.backend.review_paper(paper).await?;
+        let review = match model {
+            Some(model) => self.backend.review_paper_with_model(paper, model).await?,
+            None => self.backend.review_paper(paper).await?,
+        };
         let papers = HashMap::from([(paper.paper.id.as_str(), paper)]);
         validate_paper_review(&review, paper, &papers)?;
         Ok(review)
@@ -50,6 +80,25 @@ impl<B: AgentBackend> PaperReviewService<B> {
         &self,
         brief: &ResearchBrief,
         papers: &[ParsedPaper],
+    ) -> Result<ReviewReport> {
+        self.review_literature_using(brief, papers, None).await
+    }
+
+    pub async fn review_literature_with_model(
+        &self,
+        brief: &ResearchBrief,
+        papers: &[ParsedPaper],
+        model: &str,
+    ) -> Result<ReviewReport> {
+        self.review_literature_using(brief, papers, Some(model))
+            .await
+    }
+
+    async fn review_literature_using(
+        &self,
+        brief: &ResearchBrief,
+        papers: &[ParsedPaper],
+        model: Option<&str>,
     ) -> Result<ReviewReport> {
         validate_brief(brief)?;
         if papers.is_empty() {
@@ -80,13 +129,27 @@ impl<B: AgentBackend> PaperReviewService<B> {
 
         let mut reviews = Vec::with_capacity(papers.len());
         for paper in papers {
-            reviews.push(self.review_paper(paper).await?);
+            reviews.push(self.review_paper_using(paper, model).await?);
         }
 
-        let synthesis = self.backend.synthesize(brief, &reviews).await?;
+        let synthesis = match model {
+            Some(model) => {
+                self.backend
+                    .synthesize_with_model(brief, &reviews, model)
+                    .await?
+            }
+            None => self.backend.synthesize(brief, &reviews).await?,
+        };
         validate_synthesis(&synthesis, &paper_map)?;
 
-        let citations = self.backend.verify_citations(papers).await?;
+        let citations = match model {
+            Some(model) => {
+                self.backend
+                    .verify_citations_with_model(papers, model)
+                    .await?
+            }
+            None => self.backend.verify_citations(papers).await?,
+        };
         validate_citations(&citations, papers, &paper_map)?;
 
         Ok(ReviewReport {

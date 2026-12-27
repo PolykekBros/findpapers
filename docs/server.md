@@ -14,13 +14,16 @@ From the repository root:
 cp .env.example .env
 ```
 
-Set `OPENAI_API_KEY` to a key for an OpenAI-compatible chat-completions
+Set `GATEWAY_API_KEY` to a key for an OpenAI-compatible chat-completions
 provider and set `PAPERS_API_KEY` to a random secret of at least 32
-bytes. `OPENAI_BASE_URL` must use HTTPS except for a local loopback
-endpoint. Optionally set:
+bytes. The gateway key is sent as a bearer token. Use HTTPS for public
+hosts; HTTP is allowed for loopback and private IP addresses such as
+`10.50.0.1`. Optionally set:
 
-- `OPENAI_BASE_URL` (defaults to `https://api.openai.com/v1`)
-- `OPENAI_MODEL` (defaults to `gpt-4o-mini`)
+- `GATEWAY_BASE_URL` (defaults to `https://api.openai.com/v1`)
+- `GATEWAY_MODEL` (default model name configured in LiteLLM)
+- `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` as equivalent
+  settings; if both prefixes are configured, `OPENAI_*` takes precedence
 - `OPENAI_TIMEOUT_SECONDS` and `OPENAI_MAX_TOKENS`
 - `PAPERS_BIND` (defaults to `127.0.0.1:8080`)
 - `PAPERS_DATA_DIR` (defaults to `./data`)
@@ -32,6 +35,13 @@ Start the API with:
 
 ```sh
 cargo run -p paper-server
+```
+
+The CLI also supports a per-job override:
+
+```sh
+cargo run -p paper-cli -- research --model "your-litellm-model-id" \
+  "Review recent evidence on graph neural networks"
 ```
 
 The default bind address is loopback-only. For remote bot access, bind
@@ -51,6 +61,9 @@ curl -X POST http://127.0.0.1:8080/jobs \
 ```
 
 The response contains the job `id`. Clients can:
+
+- Choose a model per job by including `"model":"<gateway-model-id>"` in
+  the request. If omitted, the server uses `GATEWAY_MODEL`.
 
 - Poll `GET /jobs/{id}` for status, progress events, failures, and
   artifact names.

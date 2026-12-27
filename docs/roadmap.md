@@ -64,6 +64,8 @@ and dependency direction.
       crate; keep model-specific HTTP out of `paper-review`.
 - [x] Load model and server configuration from environment variables
       with optional root `.env` support.
+- [x] Support OpenAI-compatible gateway environment settings and
+      per-research model selection.
 - [x] Add a runnable `paper-server` application that assembles academic
       providers, parsing, review, and job services for external clients.
 - [x] Keep Paper Orchestra and manuscript/LaTeX generation outside the

@@ -40,8 +40,9 @@ stored in SQLite; generated brief, result, parsed-text, and report
 artifacts are stored on the filesystem. `paper-review` exposes a
 backend interface and validation layer; `paper-agent` implements it
 with configurable OpenAI-compatible chat completions and structured
-JSON. The server binary loads `.env` optionally and can be configured
-with `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, and
+JSON, including per-job model selection. The server binary loads `.env`
+optionally and can be configured with `GATEWAY_API_KEY`,
+`GATEWAY_BASE_URL`, `GATEWAY_MODEL` (or their `OPENAI_*` aliases), and
 `PAPERS_API_KEY`. The CLI research command connects to a configured server using
 `PAPERS_SERVER_URL` and `PAPERS_API_KEY`. `paper-server` exposes a
 configurable `serve` function and router in addition to the runnable

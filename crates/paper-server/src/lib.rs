@@ -27,7 +27,7 @@ use tokio::{
 pub type JobApiFuture<'a, T> = Pin<Box<dyn Future<Output = paper_jobs::Result<T>> + Send + 'a>>;
 
 pub trait JobApi: Send + Sync {
-    fn submit(&self, prompt: String) -> JobApiFuture<'_, i64>;
+    fn submit(&self, prompt: String, model: Option<String>) -> JobApiFuture<'_, i64>;
     fn get_job(&self, job_id: i64) -> JobApiFuture<'_, JobRecord>;
     fn cancel(&self, job_id: i64) -> JobApiFuture<'_, bool>;
     fn wait(&self, job_id: i64) -> JobApiFuture<'_, JobRecord>;
@@ -40,8 +40,8 @@ where
     D: paper_parsing::PaperDownloader + Send + Sync + 'static,
     P: paper_parsing::PaperParser + Send + Sync + 'static,
 {
-    fn submit(&self, prompt: String) -> JobApiFuture<'_, i64> {
-        Box::pin(async move { ResearchJobService::submit(self, prompt).await })
+    fn submit(&self, prompt: String, model: Option<String>) -> JobApiFuture<'_, i64> {
+        Box::pin(async move { ResearchJobService::submit_with_model(self, prompt, model).await })
     }
 
     fn get_job(&self, job_id: i64) -> JobApiFuture<'_, JobRecord> {
@@ -220,6 +220,8 @@ async fn authenticate_and_limit(
 #[derive(Debug, Deserialize)]
 struct CreateJobRequest {
     prompt: String,
+    #[serde(default)]
+    model: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -234,10 +236,19 @@ async fn create_job(
     if request.prompt.len() > state.config.max_prompt_bytes {
         return Err(ApiError::PayloadTooLarge);
     }
+    if request
+        .model
+        .as_deref()
+        .is_some_and(|model| model.trim().is_empty() || model.trim() != model)
+    {
+        return Err(ApiError::Job(JobError::InvalidRequest(
+            "model must not be empty or contain surrounding whitespace".to_string(),
+        )));
+    }
     let permit = Arc::clone(&state.job_slots)
         .try_acquire_owned()
         .map_err(|_| ApiError::TooManyJobs)?;
-    let id = state.jobs.submit(request.prompt).await?;
+    let id = state.jobs.submit(request.prompt, request.model).await?;
     let jobs = Arc::clone(&state.jobs);
     tokio::spawn(async move {
         if let Err(error) = jobs.wait(id).await {
@@ -450,6 +461,7 @@ mod tests {
         next_id: AtomicI64,
         jobs: Mutex<HashMap<i64, JobRecord>>,
         artifacts: Mutex<HashMap<(i64, String), ArtifactFixture>>,
+        submitted_models: Mutex<Vec<Option<String>>>,
     }
 
     impl MockJobs {
@@ -458,16 +470,18 @@ mod tests {
                 next_id: AtomicI64::new(1),
                 jobs: Mutex::new(initial.into_iter().map(|job| (job.id, job)).collect()),
                 artifacts: Mutex::new(HashMap::new()),
+                submitted_models: Mutex::new(Vec::new()),
             }
         }
     }
 
     impl JobApi for MockJobs {
-        fn submit(&self, prompt: String) -> JobApiFuture<'_, i64> {
+        fn submit(&self, prompt: String, model: Option<String>) -> JobApiFuture<'_, i64> {
             Box::pin(async move {
                 if prompt.trim().is_empty() {
                     return Err(JobError::InvalidRequest("empty prompt".to_string()));
                 }
+                self.submitted_models.lock().await.push(model);
                 let id = self.next_id.fetch_add(1, Ordering::SeqCst);
                 self.jobs
                     .lock()
@@ -593,7 +607,8 @@ mod tests {
 
     #[tokio::test]
     async fn enforces_prompt_size_and_active_job_limits() {
-        let router = test_router(Arc::new(MockJobs::new(Vec::new())), 20, 1, 2, 3);
+        let jobs = Arc::new(MockJobs::new(Vec::new()));
+        let router = test_router(Arc::clone(&jobs), 20, 1, 2, 3);
         let oversized = router
             .clone()
             .oneshot(
@@ -623,12 +638,18 @@ mod tests {
                         "Bearer test-api-key-that-is-at-least-32-bytes",
                     )
                     .header(CONTENT_TYPE, "application/json")
-                    .body(Body::from(r#"{"prompt":"ok"}"#))
+                    .body(Body::from(
+                        r#"{"prompt":"ok","model":"selected-litellm-model"}"#,
+                    ))
                     .unwrap(),
             )
             .await
             .unwrap();
         assert_eq!(accepted.status(), StatusCode::CREATED);
+        assert_eq!(
+            jobs.submitted_models.lock().await.as_slice(),
+            &[Some("selected-litellm-model".to_string())]
+        );
 
         let full = router
             .oneshot(

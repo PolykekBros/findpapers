@@ -31,14 +31,16 @@ pub struct OpenAiConfig {
 
 impl OpenAiConfig {
     pub fn from_env() -> Result<Self, AgentConfigError> {
-        let api_key = env::var("OPENAI_API_KEY")
+        let api_key = env_value("OPENAI_API_KEY", "GATEWAY_API_KEY")
             .ok()
             .filter(|value| !value.trim().is_empty() && value.trim() == value)
             .ok_or(AgentConfigError::MissingEnvironmentVariable(
-                "OPENAI_API_KEY",
+                "OPENAI_API_KEY or GATEWAY_API_KEY",
             ))?;
-        let base_url = env::var("OPENAI_BASE_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.into());
-        let model = env::var("OPENAI_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
+        let base_url = env_value("OPENAI_BASE_URL", "GATEWAY_BASE_URL")
+            .unwrap_or_else(|_| DEFAULT_BASE_URL.into());
+        let model =
+            env_value("OPENAI_MODEL", "GATEWAY_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
         let timeout_seconds = parse_env_u64("OPENAI_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)?;
         let max_tokens = parse_env_u32("OPENAI_MAX_TOKENS", DEFAULT_MAX_TOKENS)?;
         if model.trim().is_empty() || model.trim() != model {
@@ -111,6 +113,7 @@ impl OpenAiAgentBackend {
 
     async fn generate<T: DeserializeOwned>(
         &self,
+        model: &str,
         system_prompt: &str,
         input: &impl Serialize,
     ) -> paper_review::Result<T> {
@@ -118,7 +121,7 @@ impl OpenAiAgentBackend {
             ReviewError::Backend(format!("could not encode model input: {error}"))
         })?;
         let request = ChatCompletionRequest {
-            model: &self.model,
+            model,
             max_tokens: self.max_tokens,
             messages: [
                 ChatMessage {
@@ -169,8 +172,17 @@ impl OpenAiAgentBackend {
 
 impl AgentBackend for OpenAiAgentBackend {
     fn plan<'a>(&'a self, prompt: &'a str) -> AgentFuture<'a, ResearchBrief> {
+        self.plan_with_model(prompt, &self.model)
+    }
+
+    fn plan_with_model<'a>(
+        &'a self,
+        prompt: &'a str,
+        model: &'a str,
+    ) -> AgentFuture<'a, ResearchBrief> {
         Box::pin(async move {
             self.generate(
+                model,
                 "Plan a literature research job. Return one JSON object matching ResearchBrief: \
                  objective, search_tasks (query, purpose, key_concepts, published_since, max_results), \
                  inclusion_criteria, exclusion_criteria, uncertainties. published_since must be null \
@@ -183,9 +195,18 @@ impl AgentBackend for OpenAiAgentBackend {
     }
 
     fn review_paper<'a>(&'a self, paper: &'a ParsedPaper) -> AgentFuture<'a, PaperReview> {
+        self.review_paper_with_model(paper, &self.model)
+    }
+
+    fn review_paper_with_model<'a>(
+        &'a self,
+        paper: &'a ParsedPaper,
+        model: &'a str,
+    ) -> AgentFuture<'a, PaperReview> {
         Box::pin(async move {
             let text = truncate(&paper.text, MAX_PAPER_TEXT_CHARS);
             self.generate(
+                model,
                 "Review this paper using only the supplied text. Return one JSON object matching \
                  PaperReview: paper_id, summary, methods, findings, limitations, uncertainties. \
                  Each claim has statement, evidence, confidence_percent (0-100), and uncertainty \
@@ -214,8 +235,18 @@ impl AgentBackend for OpenAiAgentBackend {
         brief: &'a ResearchBrief,
         reviews: &'a [PaperReview],
     ) -> AgentFuture<'a, LiteratureSynthesis> {
+        self.synthesize_with_model(brief, reviews, &self.model)
+    }
+
+    fn synthesize_with_model<'a>(
+        &'a self,
+        brief: &'a ResearchBrief,
+        reviews: &'a [PaperReview],
+        model: &'a str,
+    ) -> AgentFuture<'a, LiteratureSynthesis> {
         Box::pin(async move {
             self.generate(
+                model,
                 "Synthesize the supplied, evidence-grounded paper reviews. Return one JSON object \
                  matching LiteratureSynthesis: themes, agreements, disagreements, coverage_gaps, \
                  uncertainties. Claims use statement, evidence, confidence_percent, and uncertainty. \
@@ -230,6 +261,14 @@ impl AgentBackend for OpenAiAgentBackend {
     fn verify_citations<'a>(
         &'a self,
         papers: &'a [ParsedPaper],
+    ) -> AgentFuture<'a, Vec<CitationVerification>> {
+        self.verify_citations_with_model(papers, &self.model)
+    }
+
+    fn verify_citations_with_model<'a>(
+        &'a self,
+        papers: &'a [ParsedPaper],
+        model: &'a str,
     ) -> AgentFuture<'a, Vec<CitationVerification>> {
         Box::pin(async move {
             let sources = papers
@@ -261,6 +300,7 @@ impl AgentBackend for OpenAiAgentBackend {
                 .collect::<Vec<_>>();
             let result: CitationVerificationOutput = self
                 .generate(
+                model,
                 "Verify every extracted reference against the supplied paper catalog. Return a JSON \
                  object with a citations array of CitationVerification objects with source_paper_id, reference_label, \
                  reference_text copied exactly, status (matched, unmatched, or ambiguous), \
@@ -321,12 +361,7 @@ fn completion_endpoint(base_url: &str) -> Result<Url, AgentConfigError> {
         name: "OPENAI_BASE_URL",
         reason: error.to_string(),
     })?;
-    let local_http_host = url.host_str().is_some_and(|host| {
-        host.eq_ignore_ascii_case("localhost")
-            || host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|address| address.is_loopback())
-    });
+    let local_http_host = url.host_str().is_some_and(is_local_or_private_host);
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || (url.scheme() == "http" && !local_http_host)
@@ -344,6 +379,27 @@ fn completion_endpoint(base_url: &str) -> Result<Url, AgentConfigError> {
     let path = format!("{}/chat/completions", url.path().trim_end_matches('/'));
     url.set_path(&path);
     Ok(url)
+}
+
+fn is_local_or_private_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(address)) => {
+            address.is_loopback() || address.is_private() || address.octets()[..2] == [169, 254]
+        }
+        Ok(std::net::IpAddr::V6(address)) => {
+            address.is_loopback()
+                || (address.segments()[0] & 0xfe00) == 0xfc00
+                || (address.segments()[0] & 0xffc0) == 0xfe80
+        }
+        Err(_) => false,
+    }
+}
+
+fn env_value(primary: &str, fallback: &str) -> Result<String, env::VarError> {
+    env::var(primary).or_else(|_| env::var(fallback))
 }
 
 fn parse_env_u64(name: &'static str, default: u64) -> Result<u64, AgentConfigError> {
@@ -402,7 +458,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     async fn completion(
-        State(expected): State<&'static str>,
+        State((expected, expected_model)): State<(&'static str, &'static str)>,
         headers: HeaderMap,
         Json(request): Json<Value>,
     ) -> Json<Value> {
@@ -412,7 +468,7 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("Bearer test-provider-key")
         );
-        assert_eq!(request["model"], "test-model");
+        assert_eq!(request["model"], expected_model);
         assert_eq!(request["response_format"]["type"], "json_object");
         assert!(
             request["messages"][1]["content"]
@@ -454,6 +510,12 @@ mod tests {
                 .unwrap()
                 .as_str(),
             "https://example.test/chat/completions"
+        );
+        assert_eq!(
+            completion_endpoint("http://10.50.0.1:4000/v1")
+                .unwrap()
+                .as_str(),
+            "http://10.50.0.1:4000/v1/chat/completions"
         );
     }
 
@@ -498,7 +560,7 @@ mod tests {
     async fn sends_prompt_to_configured_openai_compatible_endpoint() {
         let app = Router::new()
             .route("/v1/chat/completions", post(completion))
-            .with_state("requested topic");
+            .with_state(("requested topic", "selected-model"));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -507,13 +569,16 @@ mod tests {
         let backend = OpenAiAgentBackend::new(OpenAiConfig {
             api_key: "test-provider-key".to_string(),
             base_url: format!("http://{address}/v1"),
-            model: "test-model".to_string(),
+            model: "default-model".to_string(),
             timeout: Duration::from_secs(5),
             max_tokens: 256,
         })
         .unwrap();
 
-        let brief = backend.plan("requested topic").await.unwrap();
+        let brief = backend
+            .plan_with_model("requested topic", "selected-model")
+            .await
+            .unwrap();
         assert_eq!(brief.objective, "test objective");
         assert_eq!(brief.search_tasks[0].query, "test query");
         server.abort();
