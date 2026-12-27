@@ -161,6 +161,7 @@ where
     };
 
     Ok(Router::new()
+        .route("/health", get(health))
         .route("/jobs", post(create_job))
         .route("/jobs/{job_id}", get(get_job).delete(cancel_job))
         .route("/jobs/{job_id}/events", get(job_events))
@@ -171,6 +172,15 @@ where
             authenticate_and_limit,
         ))
         .with_state(state))
+}
+
+async fn health() -> Json<HealthResponse> {
+    Json(HealthResponse { status: "ok" })
+}
+
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
 }
 
 pub async fn serve<J>(
@@ -191,6 +201,9 @@ async fn authenticate_and_limit(
     request: Request<Body>,
     next: Next,
 ) -> Response<Body> {
+    if request.uri().path() == "/health" && request.method() == axum::http::Method::GET {
+        return next.run(request).await;
+    }
     let provided = request
         .headers()
         .get(AUTHORIZATION)
@@ -596,6 +609,9 @@ mod tests {
         .await;
         assert_eq!(first.status(), StatusCode::NOT_FOUND);
 
+        let healthy = get(router.clone(), "/health", None).await;
+        assert_eq!(healthy.status(), StatusCode::OK);
+
         let limited = get(
             router,
             "/jobs/99",
@@ -603,6 +619,22 @@ mod tests {
         )
         .await;
         assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[tokio::test]
+    async fn health_route_returns_ok_without_authentication() {
+        let router = test_router(Arc::new(MockJobs::new(Vec::new())), 10, 2, 2, 1024);
+        let response = get(router, "/health", None).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).unwrap(),
+            "application/json"
+        );
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(body.as_ref(), br#"{"status":"ok"}"#);
     }
 
     #[tokio::test]

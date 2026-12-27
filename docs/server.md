@@ -31,6 +31,13 @@ hosts; HTTP is allowed for loopback and private IP addresses such as
 The `.env` file is optional if these values are already in the process
 environment. It is ignored by Git; do not commit credentials.
 
+For Podman or Docker secrets, set `PAPERS_API_KEY_FILE` and
+`GATEWAY_API_KEY_FILE` to paths containing the corresponding secret
+values. Direct variables take precedence if both forms are set.
+`OPENAI_API_KEY_FILE` is also supported and takes precedence over
+`GATEWAY_API_KEY_FILE`, matching the existing `OPENAI_API_KEY` alias
+behavior. Secret files may end with a newline.
+
 Start the API with:
 
 ```sh
@@ -76,3 +83,80 @@ The response contains the job `id`. Clients can:
 The same API can be embedded as a library; the executable supplies the
 default academic providers, PDF parser, OpenAI-compatible agent, and
 SQLite/filesystem job stores.
+
+## Container image and remote Podman
+
+The root `Dockerfile` builds the `paper-server` binary into a runtime
+image. It listens on `0.0.0.0:8080` in the container, stores SQLite and
+artifacts under `/data`, and runs as an unprivileged user. Mount a
+writable persistent volume at `/data`. Configure `PAPERS_API_KEY_FILE`
+and `GATEWAY_API_KEY_FILE` for mounted secret paths; `GATEWAY_BASE_URL`,
+`GATEWAY_MODEL`, `OPENAI_TIMEOUT_SECONDS`, and `OPENAI_MAX_TOKENS` can
+also be set as ordinary environment variables. `PAPERS_BIND` and
+`PAPERS_DATA_DIR` default to the container-appropriate values in the
+image.
+
+Build and transfer the image from this repository to a host available
+through SSH:
+
+```sh
+./scripts/push-image.sh user@server
+```
+
+The script requires local Podman and SSH access to the remote host. The
+remote host must have Podman installed. It builds
+`localhost/findpapers:latest` locally, streams the image archive over
+SSH, and loads it into the remote Podman image store (no registry is
+used). Use an SSH config alias for non-default ports or identities. Set
+`FINDPAPERS_IMAGE` to change the tag on both sides, for example:
+
+```sh
+FINDPAPERS_IMAGE=localhost/findpapers:2026-12-27 \
+  ./scripts/push-image.sh research-host
+```
+
+An external bot `compose.yaml` can refer to that local image tag. Its
+backend service should expose port 8080 as needed, persist `/data`, set
+the gateway base URL/model, and mount its Podman secrets at the file
+paths passed in the corresponding `_FILE` variables. For example:
+
+```yaml
+services:
+  backend:
+    image: ${FINDPAPERS_IMAGE:-localhost/findpapers:latest}
+    environment:
+      PAPERS_BIND: 0.0.0.0:8080
+      PAPERS_DATA_DIR: /data
+      PAPERS_API_KEY_FILE: /run/secrets/papers_api_key
+      GATEWAY_API_KEY_FILE: /run/secrets/gateway_api_key
+      GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:-https://api.openai.com/v1}
+      GATEWAY_MODEL: ${GATEWAY_MODEL:-gpt-4o-mini}
+    volumes:
+      - papers-data:/data
+    secrets:
+      - papers_api_key
+      - gateway_api_key
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  papers-data:
+
+secrets:
+  papers_api_key:
+    external: true
+  gateway_api_key:
+    external: true
+```
+
+  On the server, run the bot repository's compose project with the same
+  image override if a non-default tag was used:
+
+  ```sh
+  FINDPAPERS_IMAGE=localhost/findpapers:2026-12-27 \
+    podman compose up --build -d
+  ```
+
+The backend exposes unauthenticated `GET /health`, returning
+`{"status":"ok"}` with HTTP 200, for container health checks. All job
+routes remain bearer-authenticated.

@@ -60,5 +60,40 @@ fn load_dotenv() -> Result<(), Box<dyn Error>> {
 }
 
 fn required_env(name: &'static str) -> Result<String, Box<dyn Error>> {
-    env::var(name).map_err(|_| format!("{name} must be set in the environment or .env").into())
+    if let Ok(value) = env::var(name) {
+        return Ok(value);
+    }
+    let file_variable = format!("{name}_FILE");
+    if let Ok(path) = env::var(&file_variable) {
+        return read_secret_file(&path)
+            .map_err(|error| format!("could not read {file_variable} ({path}): {error}").into());
+    }
+    Err(format!("{name} or {file_variable} must be set in the environment or .env").into())
+}
+
+fn read_secret_file(path: &str) -> Result<String, std::io::Error> {
+    std::fs::read_to_string(path).map(|value| value.trim_end_matches(['\r', '\n']).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_api_key_secret_file_and_strips_line_endings() {
+        let path = env::temp_dir().join(format!(
+            "findpapers-api-secret-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&path, "papers-api-key\r\n").unwrap();
+
+        let secret = read_secret_file(path.to_str().unwrap()).unwrap();
+
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(secret, "papers-api-key");
+    }
 }

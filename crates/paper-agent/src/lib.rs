@@ -3,7 +3,7 @@ use paper_parsing::ParsedPaper;
 use paper_review::{AgentBackend, AgentFuture, ReviewError};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{env, time::Duration};
+use std::{env, io, time::Duration};
 use thiserror::Error;
 
 const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
@@ -18,6 +18,13 @@ pub enum AgentConfigError {
     MissingEnvironmentVariable(&'static str),
     #[error("invalid {name}: {reason}")]
     InvalidValue { name: &'static str, reason: String },
+    #[error("could not read {name}_FILE ({path}): {source}")]
+    SecretFile {
+        name: &'static str,
+        path: String,
+        #[source]
+        source: io::Error,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -31,16 +38,15 @@ pub struct OpenAiConfig {
 
 impl OpenAiConfig {
     pub fn from_env() -> Result<Self, AgentConfigError> {
-        let api_key = env_value("OPENAI_API_KEY", "GATEWAY_API_KEY")
-            .ok()
+        let api_key = env_value("OPENAI_API_KEY", "GATEWAY_API_KEY")?
             .filter(|value| !value.trim().is_empty() && value.trim() == value)
             .ok_or(AgentConfigError::MissingEnvironmentVariable(
                 "OPENAI_API_KEY or GATEWAY_API_KEY",
             ))?;
-        let base_url = env_value("OPENAI_BASE_URL", "GATEWAY_BASE_URL")
-            .unwrap_or_else(|_| DEFAULT_BASE_URL.into());
+        let base_url = env_value("OPENAI_BASE_URL", "GATEWAY_BASE_URL")?
+            .unwrap_or_else(|| DEFAULT_BASE_URL.into());
         let model =
-            env_value("OPENAI_MODEL", "GATEWAY_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.into());
+            env_value("OPENAI_MODEL", "GATEWAY_MODEL")?.unwrap_or_else(|| DEFAULT_MODEL.into());
         let timeout_seconds = parse_env_u64("OPENAI_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)?;
         let max_tokens = parse_env_u32("OPENAI_MAX_TOKENS", DEFAULT_MAX_TOKENS)?;
         if model.trim().is_empty() || model.trim() != model {
@@ -398,8 +404,29 @@ fn is_local_or_private_host(host: &str) -> bool {
     }
 }
 
-fn env_value(primary: &str, fallback: &str) -> Result<String, env::VarError> {
-    env::var(primary).or_else(|_| env::var(fallback))
+fn env_value(
+    primary: &'static str,
+    fallback: &'static str,
+) -> Result<Option<String>, AgentConfigError> {
+    for name in [primary, fallback] {
+        if let Ok(value) = env::var(name) {
+            return Ok(Some(value));
+        }
+        let file_variable = format!("{name}_FILE");
+        if let Ok(path) = env::var(&file_variable) {
+            return read_secret_file(name, &path).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+fn read_secret_file(name: &'static str, path: &str) -> Result<String, AgentConfigError> {
+    let value = std::fs::read_to_string(path).map_err(|source| AgentConfigError::SecretFile {
+        name,
+        path: path.to_string(),
+        source,
+    })?;
+    Ok(value.trim_end_matches(['\r', '\n']).to_string())
 }
 
 fn parse_env_u64(name: &'static str, default: u64) -> Result<u64, AgentConfigError> {
@@ -554,6 +581,24 @@ mod tests {
             "abc\n[Paper text truncated to 3 characters]"
         );
         assert_eq!(truncate("abc", 3), "abc");
+    }
+
+    #[test]
+    fn reads_secret_files_and_strips_only_trailing_line_endings() {
+        let path = env::temp_dir().join(format!(
+            "findpapers-gateway-secret-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&path, "provider-key \r\n").unwrap();
+
+        let secret = read_secret_file("GATEWAY_API_KEY", path.to_str().unwrap()).unwrap();
+
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(secret, "provider-key ");
     }
 
     #[tokio::test]
