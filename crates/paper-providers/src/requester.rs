@@ -205,6 +205,7 @@ fn number<T: std::str::FromStr>(
     default: T,
 ) -> T {
     match lookup(name) {
+        Some(value) if value.trim().is_empty() => default,
         Some(value) => value.trim().parse::<T>().unwrap_or_else(|_| {
             eprintln!("ignoring invalid {name}={value:?}, using the built-in default");
             default
@@ -543,5 +544,25 @@ mod tests {
         let started = StdInstant::now();
         requester.get(&url).await.unwrap();
         assert!(started.elapsed() >= Duration::from_millis(200));
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+
+    #[test]
+    fn empty_and_invalid_values_fall_back_to_defaults() {
+        let defaults = RequestConfig::default();
+        let lookup = |name: &str| match name {
+            "PAPERS_HTTP_MAX_RETRIES" => Some("  ".to_string()),
+            "PAPERS_COOLDOWN_SECONDS" => Some("soon".to_string()),
+            "PAPERS_MAX_COOLDOWN_SECONDS" => Some("45".to_string()),
+            _ => None,
+        };
+        let config = RequestConfig::from_lookup(lookup);
+        assert_eq!(config.max_retries, defaults.max_retries);
+        assert_eq!(config.cooldown, defaults.cooldown);
+        assert_eq!(config.max_cooldown, Duration::from_secs(45));
     }
 }

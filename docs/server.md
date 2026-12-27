@@ -45,8 +45,9 @@ not need to configure them; set any of them only to tune behaviour:
 - `PAPERS_MAX_COOLDOWN_SECONDS` (default `300`) — cap on a `Retry-After`-driven park
 - `PAPERS_PDF_TIMEOUT_SECONDS` (default `120`) — per-PDF download timeout
 
-Unset or unparsable values fall back to the defaults, so a typo can never
-disable the protections.
+Unset, empty, or unparsable values fall back to the defaults, so a typo can
+never disable the protections. Because the defaults are sensible, a deployment
+does not need to set any of these variables.
 
 The `.env` file is optional if these values are already in the process
 environment. It is ignored by Git; do not commit credentials.
