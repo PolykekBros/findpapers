@@ -14,8 +14,7 @@ mod render;
 pub use compile::PdfCompiler;
 pub use error::{ReportError, Result};
 pub use model::{
-    COLUMNS, ClaimView, METADATA_FALLBACK_NOTE, PaperNotes, ReportRow, ResearchReport,
-    SynthesisSection, build_metadata_report, build_report, render_artifacts,
+    COLUMNS, ClaimView, ReportRow, ResearchReport, SynthesisSection, build_report, render_artifacts,
 };
 pub use render::{render_html, render_markdown};
 

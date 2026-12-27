@@ -60,6 +60,12 @@ let parsed = PdfParser::new().parse(paper, &pdf_bytes)?;
 
 ## Current Models
 
+`PaperReview` reports the `study_type` (experimental, computational
+model, mathematical model, both, or unclear) and the `conditions` the
+work was carried out under, in addition to its summary, methods,
+findings, and limitations. `LiteratureSynthesis` ends with a single
+`overview` paragraph for the whole run.
+
 `Paper` contains provider identity, bibliographic fields, and links.
 `PaperLink` includes relation, URL, content type, and title.
 `SearchResults` contains papers plus total count and page information.
@@ -70,10 +76,14 @@ metadata definitions.
 ## Review Backend
 
 `paper-review::AgentBackend` is a provider-independent, typed boundary
-for planning, paper review, synthesis, and citation matching. The
-backend returns `ResearchBrief`, `PaperReview`,
-`LiteratureSynthesis`, and `CitationVerification` values rather than
-unvalidated prose. `PaperReviewService` validates the research brief and
+for planning, relevance screening, paper review, synthesis, and citation
+matching. The backend returns `ResearchBrief`, `RelevanceAssessment`,
+`PaperReview`, `LiteratureSynthesis`, and `CitationVerification` values
+rather than unvalidated prose. `screen_relevance` compares candidates
+against the brief and is the pipeline's `screening` stage; its default
+implementation accepts every candidate, so a backend that does not
+implement it still works and the top-N cap alone bounds the work.
+`ReviewService::with_min_relevance` sets the acceptance threshold. `PaperReviewService` validates the research brief and
 input papers as hard requirements, then repairs each backend answer
 instead of discarding the whole review: it forces the correct paper
 identity, clamps confidence to 0-100, drops evidence quotes that do not

@@ -235,18 +235,60 @@ pub struct EvidenceClaim {
     pub uncertainty: Option<String>,
 }
 
+/// What kind of study a paper reports, as required by the «Эксперимент/модель» column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StudyType {
+    Experimental,
+    ComputationalModel,
+    MathematicalModel,
+    /// The work combines a real measurement/synthesis with modelling.
+    Both,
+    /// The supplied text does not make the study kind identifiable.
+    #[default]
+    Unclear,
+}
+
+impl StudyType {
+    /// Russian label rendered in the report table.
+    pub fn label_ru(self) -> &'static str {
+        match self {
+            Self::Experimental => "Экспериментальная работа",
+            Self::ComputationalModel => "Модель (вычислительная)",
+            Self::MathematicalModel => "Модель (математическая)",
+            Self::Both => "Эксперимент и модель",
+            Self::Unclear => "Тип работы не указан",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaperReview {
     pub paper_id: String,
     pub summary: EvidenceClaim,
+    /// Whether the work is experimental, model-based, or both.
+    pub study_type: StudyType,
+    /// Setup of the reported experiment or model (samples, parameters, conditions).
+    pub conditions: Vec<EvidenceClaim>,
     pub methods: Vec<EvidenceClaim>,
     pub findings: Vec<EvidenceClaim>,
     pub limitations: Vec<EvidenceClaim>,
     pub uncertainties: Vec<String>,
 }
 
+/// Model verdict on how well one candidate paper fits the research brief.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelevanceAssessment {
+    pub paper_id: String,
+    pub relevance_percent: u8,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiteratureSynthesis {
+    /// Short Russian overview of everything the reviewed corpus adds up to.
+    #[serde(default)]
+    pub overview: String,
     pub themes: Vec<EvidenceClaim>,
     pub agreements: Vec<EvidenceClaim>,
     pub disagreements: Vec<EvidenceClaim>,

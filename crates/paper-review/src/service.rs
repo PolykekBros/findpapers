@@ -1,7 +1,7 @@
 use crate::{AgentBackend, Result, ReviewError};
 use paper_models::{
-    CitationStatus, CitationVerification, Evidence, EvidenceClaim, LiteratureSynthesis,
-    PaperReview, ResearchBrief,
+    CitationStatus, CitationVerification, Evidence, EvidenceClaim, LiteratureSynthesis, Paper,
+    PaperReview, RelevanceAssessment, ResearchBrief,
 };
 use paper_parsing::ParsedPaper;
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,9 @@ use std::collections::{HashMap, HashSet};
 
 /// Note attached to a claim whose quoted evidence could not be grounded in the paper text.
 pub const UNVERIFIED_NOTE: &str = "точное цитатное подтверждение в тексте не найдено";
+
+/// Relevance verdicts below this percentage are dropped during screening.
+pub const DEFAULT_MIN_RELEVANCE_PERCENT: u8 = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewFailure {
@@ -28,11 +31,21 @@ pub struct ReviewReport {
 
 pub struct PaperReviewService<B> {
     backend: B,
+    /// Relevance verdicts below this percentage are dropped during screening.
+    min_relevance_percent: u8,
 }
 
 impl<B: AgentBackend> PaperReviewService<B> {
     pub fn new(backend: B) -> Self {
-        Self { backend }
+        Self {
+            backend,
+            min_relevance_percent: DEFAULT_MIN_RELEVANCE_PERCENT,
+        }
+    }
+
+    pub fn with_min_relevance(mut self, min_relevance_percent: u8) -> Self {
+        self.min_relevance_percent = min_relevance_percent.min(100);
+        self
     }
 
     pub async fn plan(&self, prompt: &str) -> Result<ResearchBrief> {
@@ -59,6 +72,59 @@ impl<B: AgentBackend> PaperReviewService<B> {
 
     pub async fn review_paper(&self, paper: &ParsedPaper) -> Result<PaperReview> {
         self.review_paper_using(paper, None).await
+    }
+
+    /// Screens metadata-only candidates against the brief and returns the best `limit` of them.
+    ///
+    /// Screening is deliberately cheap (no PDF download, no full text) because it decides which
+    /// papers are worth the expensive full-text review that follows.
+    pub async fn screen_relevance(
+        &self,
+        brief: &ResearchBrief,
+        candidates: &[Paper],
+        limit: usize,
+    ) -> Result<Vec<RelevanceAssessment>> {
+        self.screen_relevance_using(brief, candidates, limit, None)
+            .await
+    }
+
+    pub async fn screen_relevance_with_model(
+        &self,
+        brief: &ResearchBrief,
+        candidates: &[Paper],
+        limit: usize,
+        model: &str,
+    ) -> Result<Vec<RelevanceAssessment>> {
+        self.screen_relevance_using(brief, candidates, limit, Some(model))
+            .await
+    }
+
+    async fn screen_relevance_using(
+        &self,
+        brief: &ResearchBrief,
+        candidates: &[Paper],
+        limit: usize,
+        model: Option<&str>,
+    ) -> Result<Vec<RelevanceAssessment>> {
+        validate_brief(brief)?;
+        if limit == 0 || candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        let assessments = match model {
+            Some(model) => {
+                self.backend
+                    .screen_relevance_with_model(brief, candidates, model)
+                    .await
+            }
+            None => self.backend.screen_relevance(brief, candidates).await,
+        }?;
+        Ok(repair_relevance(
+            assessments,
+            candidates,
+            brief,
+            limit,
+            self.min_relevance_percent,
+        ))
     }
 
     pub async fn review_paper_with_model(
@@ -154,6 +220,7 @@ impl<B: AgentBackend> PaperReviewService<B> {
         }
 
         let mut synthesis = LiteratureSynthesis {
+            overview: String::new(),
             themes: Vec::new(),
             agreements: Vec::new(),
             disagreements: Vec::new(),
@@ -225,6 +292,75 @@ impl<B: AgentBackend> PaperReviewService<B> {
     }
 }
 
+fn repair_relevance(
+    assessments: Vec<RelevanceAssessment>,
+    candidates: &[Paper],
+    brief: &ResearchBrief,
+    limit: usize,
+    min_relevance_percent: u8,
+) -> Vec<RelevanceAssessment> {
+    let objective = brief.objective.trim().to_lowercase();
+    let known: HashMap<&str, &Paper> = candidates
+        .iter()
+        .map(|paper| (paper.id.as_str(), paper))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut kept: Vec<RelevanceAssessment> = assessments
+        .into_iter()
+        // A verdict for a paper that was never offered is useless and would break the join later.
+        .filter(|assessment| known.contains_key(assessment.paper_id.as_str()))
+        .filter(|assessment| seen.insert(assessment.paper_id.clone()))
+        .filter(|assessment| assessment.relevance_percent >= min_relevance_percent)
+        .map(|assessment| {
+            let paper = known[assessment.paper_id.as_str()];
+            RelevanceAssessment {
+                paper_id: assessment.paper_id,
+                relevance_percent: assessment.relevance_percent.min(100),
+                reason: clean_reason(assessment.reason, paper, &objective),
+            }
+        })
+        .collect();
+    // Stable sort keeps the finder's ranking order for equally relevant papers.
+    kept.sort_by(|left, right| {
+        right
+            .relevance_percent
+            .cmp(&left.relevance_percent)
+            .then_with(|| {
+                candidates
+                    .iter()
+                    .position(|paper| paper.id == left.paper_id)
+                    .cmp(
+                        &candidates
+                            .iter()
+                            .position(|paper| paper.id == right.paper_id),
+                    )
+            })
+    });
+    kept.truncate(limit);
+    kept
+}
+
+/// Keeps the screening reason short and rejects model answers that echo the objective back.
+fn clean_reason(reason: String, paper: &Paper, objective: &str) -> String {
+    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    if reason.is_empty() || (!objective.is_empty() && reason.eq_ignore_ascii_case(objective)) {
+        return format!("по аннотации: {}", truncate_one_line(&paper.summary, 200));
+    }
+    truncate_one_line(&reason, 300)
+}
+
+fn truncate_one_line(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max_chars).collect();
+    match cut.rfind(' ') {
+        Some(space) if space > max_chars / 2 => format!("{}…", cut[..space].trim_end()),
+        _ => format!("{cut}…"),
+    }
+}
+
 fn repair_paper_review(
     mut review: PaperReview,
     paper: &ParsedPaper,
@@ -235,6 +371,7 @@ fn repair_paper_review(
     }
     review.summary = repair_claim(review.summary, papers);
     for claims in [
+        &mut review.conditions,
         &mut review.methods,
         &mut review.findings,
         &mut review.limitations,
@@ -321,6 +458,7 @@ fn repair_synthesis(
             .collect::<Vec<_>>()
     };
     LiteratureSynthesis {
+        overview: synthesis.overview.trim().to_string(),
         themes: repair_list(synthesis.themes),
         agreements: repair_list(synthesis.agreements),
         disagreements: repair_list(synthesis.disagreements),

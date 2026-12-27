@@ -1,6 +1,6 @@
 use paper_agent::{OpenAiAgentBackend, OpenAiConfig};
 use paper_finder::{PaperFinder, PaperSearcher};
-use paper_jobs::{FilesystemArtifactStore, ResearchJobService, SqliteJobStore};
+use paper_jobs::{FilesystemArtifactStore, PipelineConfig, ResearchJobService, SqliteJobStore};
 use paper_parsing::{PdfDownloader, PdfParser};
 use paper_providers::{
     ArxivClient, BioRxivClient, CrossrefClient, OpenAlexClient, RequestConfig,
@@ -47,6 +47,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Box::new(BioRxivClient::new_with_config(&request_config)),
     ];
     let finder = PaperFinder::new(providers);
+    // ResearchJobService::new resolves the same variables; log the effective limits.
+    let pipeline = PipelineConfig::from_env();
+    eprintln!(
+        "paper selection: at most {} reviewed papers, relevance threshold {}%",
+        pipeline.max_reviewed, pipeline.min_relevance_percent
+    );
     let jobs = Arc::new(ResearchJobService::new(
         finder,
         PdfDownloader::new(),

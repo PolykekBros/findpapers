@@ -1,15 +1,20 @@
 use crate::render::{render_html, render_markdown};
-use paper_models::{EvidenceClaim, Paper, PaperLink, PaperLinkRel, PaperReview, ResearchBrief};
+use paper_models::{
+    EvidenceClaim, Paper, PaperLink, PaperLinkRel, PaperReview, ResearchBrief, StudyType,
+};
 use paper_parsing::ParsedPaper;
 use paper_review::ReviewReport;
 
 /// Column headings used by both the Markdown and PDF renderers.
+///
+/// They match the fields of [`ReportRow`]: bibliographic identity, then the three reviewed
+/// columns (kind of work, its conditions, main results), then the link.
 pub const COLUMNS: [&str; 7] = [
     "Название",
     "Авторы",
-    "год",
+    "Год",
     "Эксперимент/модель",
-    "условия",
+    "Условия",
     "Результаты",
     "Ссылка",
 ];
@@ -20,20 +25,14 @@ pub struct ReportRow {
     pub title: String,
     pub authors: String,
     pub year: String,
+    /// Whether the work is experimental, model-based, or both.
     pub experiment: String,
+    /// Conditions the experiment or model was run under.
     pub conditions: String,
+    /// Main results of the work, one claim per line.
     pub results: String,
     pub link: String,
     pub link_label: String,
-}
-
-/// Per-paper prose that does not fit the table (summary, limitations, caveats).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PaperNotes {
-    pub title: String,
-    pub summary: String,
-    pub limitations: Vec<String>,
-    pub uncertainties: Vec<String>,
 }
 
 /// A rendered evidence-backed claim with its provenance.
@@ -58,7 +57,8 @@ pub struct ResearchReport {
     pub generated_at: String,
     pub columns: [&'static str; 7],
     pub rows: Vec<ReportRow>,
-    pub notes: Vec<PaperNotes>,
+    /// Short overall description of everything the review found.
+    pub overview: String,
     pub synthesis: Vec<SynthesisSection>,
     pub uncertainties: Vec<String>,
     pub citations_total: usize,
@@ -80,7 +80,6 @@ pub fn build_report(
     generated_at: String,
 ) -> ResearchReport {
     let mut rows = Vec::with_capacity(report.reviews.len());
-    let mut notes = Vec::with_capacity(report.reviews.len());
     for review in &report.reviews {
         let Some(parsed) = papers
             .iter()
@@ -89,7 +88,6 @@ pub fn build_report(
             continue;
         };
         rows.push(build_row(review, parsed));
-        notes.push(build_notes(review, &parsed.paper));
     }
 
     let synthesis = vec![
@@ -121,13 +119,14 @@ pub fn build_report(
         ));
     }
     dedup(&mut uncertainties);
+    let reviewed_rows = rows.len();
 
     ResearchReport {
         objective: brief.objective.clone(),
         generated_at,
         columns: COLUMNS,
         rows,
-        notes,
+        overview: build_overview(report, reviewed_rows),
         synthesis,
         uncertainties,
         citations_total,
@@ -135,61 +134,69 @@ pub fn build_report(
     }
 }
 
-/// Builds a bibliographic-only report for jobs whose model review failed.
+/// Short overall description of everything the review found.
 ///
-/// The evidence columns are filled with short excerpts taken straight from the parsed
-/// paper text (marked as unverified) so a reader can still see what each paper is about.
-pub fn build_metadata_report(
-    brief: &ResearchBrief,
-    papers: &[ParsedPaper],
-    generated_at: String,
-) -> ResearchReport {
-    let rows = papers
-        .iter()
-        .map(|parsed| {
-            let (link, link_label) = best_link(&parsed.paper);
-            ReportRow {
-                title: clean(&parsed.paper.title),
-                authors: format_authors(&parsed.paper.authors),
-                year: year_of(&parsed.paper.published),
-                experiment: heuristic_experiment(parsed),
-                conditions: heuristic_conditions(parsed),
-                results: heuristic_results(parsed),
-                link,
-                link_label,
-            }
-        })
-        .collect();
-    let notes = papers
-        .iter()
-        .filter(|parsed| !clean(&parsed.paper.summary).is_empty())
-        .map(|parsed| PaperNotes {
-            title: clean(&parsed.paper.title),
-            summary: clean(&parsed.paper.summary),
-            limitations: Vec::new(),
-            uncertainties: Vec::new(),
-        })
-        .collect();
-    let mut uncertainties =
-        vec![METADATA_FALLBACK_NOTE.to_string(); usize::from(!papers.is_empty())];
-    uncertainties.extend(brief.uncertainties.iter().cloned());
-    dedup(&mut uncertainties);
-    ResearchReport {
-        objective: brief.objective.clone(),
-        generated_at,
-        columns: COLUMNS,
-        rows,
-        notes,
-        synthesis: Vec::new(),
-        uncertainties,
-        citations_total: 0,
-        citations_unresolved: 0,
+/// The model writes it; when it does not, the counts of reviewed works and of each study kind
+/// are stated instead, so the section never repeats titles and abstracts.
+fn build_overview(report: &ReviewReport, rows: usize) -> String {
+    let overview = clean(&report.synthesis.overview);
+    if !overview.is_empty() {
+        return overview;
     }
+    if rows == 0 {
+        return "Ни одна работа не получила проверенного обзора, обобщать нечего.".to_string();
+    }
+    let mut counts = [0usize; 5];
+    for review in &report.reviews {
+        let index = match review.study_type {
+            StudyType::Experimental => 0,
+            StudyType::ComputationalModel => 1,
+            StudyType::MathematicalModel => 2,
+            StudyType::Both => 3,
+            StudyType::Unclear => 4,
+        };
+        counts[index] += 1;
+    }
+    let kinds = [
+        (
+            counts[0],
+            "экспериментальная работа",
+            "экспериментальных работ",
+        ),
+        (counts[1], "вычислительная модель", "вычислительных моделей"),
+        (counts[2], "математическая модель", "математических моделей"),
+        (
+            counts[3],
+            "работа «эксперимент и модель»",
+            "работ «эксперимент и модель»",
+        ),
+        (
+            counts[4],
+            "работа без явно указанного типа",
+            "работ без явно указанного типа",
+        ),
+    ];
+    let listed = kinds
+        .iter()
+        .filter(|(count, _, _)| *count > 0)
+        .map(|(count, one, many)| format!("{count} {}", plural(*count, one, many)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Просмотрено {total_reviewed}: {listed}. По ним проверено {links} библиографических связей. Модель не сформулировала итоговый абзац, поэтому вывод собран из структурированных полей обзора.",
+        total_reviewed = plural(rows, "одна работа", "работ"),
+        links = report.citations.len(),
+    )
 }
 
-/// Shown whenever the report falls back to raw text excerpts instead of reviewed claims.
-pub const METADATA_FALLBACK_NOTE: &str = "Модельный обзор не завершился: колонки «Эксперимент/модель» и «Результаты» заполнены \
-    выдержками из текста статей без проверки моделью.";
+/// Picks the Russian form that agrees with a numeral.
+fn plural<'a>(count: usize, one: &'a str, many: &'a str) -> &'a str {
+    if count % 10 == 1 && count % 100 != 11 {
+        one
+    } else {
+        many
+    }
+}
 
 /// Renders the Markdown/HTML/PDF trio for any already-built view model.
 pub async fn render_artifacts(
@@ -218,193 +225,42 @@ pub async fn render_artifacts(
     }
 }
 
+/// Builds one table row from a review plus the paper metadata it refers to.
+///
+/// The three content columns come straight from the structured review: the kind of study, the
+/// conditions it was run under, and its main results. Nothing is guessed from section names, so
+/// a dash means the article really did not state that.
 fn build_row(review: &PaperReview, paper: &ParsedPaper) -> ReportRow {
     let (link, link_label) = best_link(&paper.paper);
-    let experiment = join_claims(&review.methods);
-    let results = join_claims(&review.findings);
     ReportRow {
         title: clean(&paper.paper.title),
         authors: format_authors(&paper.paper.authors),
         year: year_of(&paper.paper.published),
-        experiment: if experiment == "—" {
-            heuristic_experiment(paper)
-        } else {
-            experiment
-        },
-        conditions: build_conditions(review, &paper.paper),
-        results: if results == "—" {
-            heuristic_results(paper)
-        } else {
-            results
-        },
+        experiment: study_type_cell(review),
+        conditions: join_claims(&review.conditions),
+        results: join_claims(&review.findings),
         link,
         link_label,
     }
 }
 
-fn build_notes(review: &PaperReview, paper: &Paper) -> PaperNotes {
-    PaperNotes {
-        title: clean(&paper.title),
-        summary: clean(&review.summary.statement),
-        limitations: review
-            .limitations
-            .iter()
-            .map(|claim| clean(&claim.statement))
-            .collect(),
-        uncertainties: review
+/// The «Эксперимент/модель» cell: only the kind of work, plus caveats when it cannot be told.
+/// Setups and parameters belong to «Условия», outcomes to «Результаты».
+fn study_type_cell(review: &PaperReview) -> String {
+    let mut lines = vec![review.study_type.label_ru().to_string()];
+    if review.study_type == StudyType::Unclear {
+        let caveats: Vec<String> = review
             .uncertainties
             .iter()
             .map(|text| clean(text))
             .filter(|text| !text.is_empty())
-            .collect(),
-    }
-}
-
-fn build_conditions(review: &PaperReview, paper: &Paper) -> String {
-    let mut parts = Vec::new();
-    let sections = evidence_sections(&review.methods);
-    if !sections.is_empty() {
-        parts.push(format!("разделы: {}", sections.join(", ")));
-    }
-    if let Some(confidence) = average_confidence(&review.methods) {
-        parts.push(format!("уверенность {confidence}%"));
-    }
-    let caveats: Vec<String> = review
-        .methods
-        .iter()
-        .filter_map(|claim| claim.uncertainty.as_deref())
-        .map(clean)
-        .filter(|text| !text.is_empty())
-        .collect();
-    if !caveats.is_empty() {
-        parts.push(format!("оговорки: {}", caveats.join("; ")));
-    }
-    if parts.is_empty() {
-        return heuristic_conditions_from(paper);
-    }
-    parts.join(" · ")
-}
-
-/// Heuristic excerpt length for table cells, in characters.
-const SNIPPET_CHARS: usize = 320;
-
-/// Sections that usually describe the experimental setup or the model itself.
-const EXPERIMENT_HEADINGS: [&str; 4] = ["Methods", "Experiments", "Materials and Methods", "Model"];
-
-/// Sections that usually carry outcomes.
-const RESULT_HEADINGS: [&str; 3] = ["Results", "Findings", "Conclusion"];
-
-fn heuristic_experiment(paper: &ParsedPaper) -> String {
-    let mut parts = Vec::new();
-    for section in select_sections(&paper.sections, &EXPERIMENT_HEADINGS) {
-        parts.push(format!(
-            "{}: {}",
-            section.title,
-            truncate_snippet(&section.text, SNIPPET_CHARS)
-        ));
-    }
-    if parts.is_empty() {
-        let abstract_text = clean(&paper.paper.summary);
-        if !abstract_text.is_empty() {
-            parts.push(format!(
-                "из аннотации: {}",
-                truncate_snippet(&abstract_text, SNIPPET_CHARS)
-            ));
+            .take(2)
+            .collect();
+        if !caveats.is_empty() {
+            lines.push(format!("оговорки: {}", caveats.join("; ")));
         }
     }
-    if parts.is_empty() {
-        return "—".to_string();
-    }
-    parts.join("\n")
-}
-
-fn heuristic_results(paper: &ParsedPaper) -> String {
-    let mut parts = Vec::new();
-    for section in select_sections(&paper.sections, &RESULT_HEADINGS) {
-        parts.push(format!(
-            "{}: {}",
-            section.title,
-            truncate_snippet(&section.text, SNIPPET_CHARS)
-        ));
-    }
-    if parts.is_empty() {
-        let abstract_text = clean(&paper.paper.summary);
-        if !abstract_text.is_empty() {
-            parts.push(format!(
-                "из аннотации: {}",
-                truncate_snippet(&abstract_text, SNIPPET_CHARS)
-            ));
-        }
-    }
-    if parts.is_empty() {
-        return "—".to_string();
-    }
-    parts.join("\n")
-}
-
-fn heuristic_conditions(paper: &ParsedPaper) -> String {
-    heuristic_conditions_from(&paper.paper)
-}
-
-/// Bibliographic context: where and when the paper was published, plus which sections of
-/// the parsed text were available to work with.
-fn heuristic_conditions_from(paper: &Paper) -> String {
-    let mut parts = Vec::new();
-    let year = year_of(&paper.published);
-    if year != "—" {
-        parts.push(format!("год: {year}"));
-    }
-    if let Some(doi) = paper
-        .doi
-        .as_deref()
-        .map(clean)
-        .filter(|value| !value.is_empty())
-    {
-        parts.push(format!("DOI: {doi}"));
-    }
-    if let Some(source) = paper
-        .id
-        .split_once(':')
-        .map(|(provider, _)| provider.to_string())
-        .filter(|provider| !provider.is_empty())
-    {
-        parts.push(format!("источник: {source}"));
-    }
-    if parts.is_empty() {
-        "—".to_string()
-    } else {
-        parts.join(" · ")
-    }
-}
-
-/// Picks the first matching section per heading, preserving the given heading order.
-fn select_sections<'a>(
-    sections: &'a [paper_parsing::PaperSection],
-    headings: &[&str],
-) -> Vec<&'a paper_parsing::PaperSection> {
-    let mut chosen = Vec::new();
-    let mut used = std::collections::HashSet::new();
-    for heading in headings {
-        if let Some(section) = sections.iter().find(|section| {
-            section.title.eq_ignore_ascii_case(heading) && used.insert(section.title.clone())
-        }) {
-            chosen.push(section);
-        }
-    }
-    chosen
-}
-
-fn truncate_snippet(text: &str, max_chars: usize) -> String {
-    let text = clean(text);
-    if text.chars().count() <= max_chars {
-        return text;
-    }
-    let cut: String = text.chars().take(max_chars).collect();
-    let cut = match cut.rfind(' ') {
-        Some(space) if space > max_chars / 2 => &cut[..space],
-        _ => cut.as_str(),
-    };
-    format!("{}…", cut.trim_end())
+    lines.join("\n")
 }
 
 fn section(heading: &'static str, claims: &[EvidenceClaim]) -> SynthesisSection {
@@ -434,29 +290,6 @@ impl ClaimView {
                 .filter(|text| !text.is_empty()),
         }
     }
-}
-
-fn evidence_sections(claims: &[EvidenceClaim]) -> Vec<String> {
-    let mut sections: Vec<String> = claims
-        .iter()
-        .flat_map(|claim| claim.evidence.iter())
-        .filter_map(|evidence| evidence.section.as_deref())
-        .map(clean)
-        .filter(|text| !text.is_empty())
-        .collect();
-    dedup(&mut sections);
-    sections
-}
-
-fn average_confidence(claims: &[EvidenceClaim]) -> Option<u32> {
-    if claims.is_empty() {
-        return None;
-    }
-    let total: u32 = claims
-        .iter()
-        .map(|claim| u32::from(claim.confidence_percent))
-        .sum();
-    Some((total + claims.len() as u32 / 2) / claims.len() as u32)
 }
 
 fn join_claims(claims: &[EvidenceClaim]) -> String {

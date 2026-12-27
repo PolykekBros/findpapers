@@ -81,10 +81,25 @@ and dependency direction.
 - [x] Compile the HTML to PDF with an injected, optional WeasyPrint
       step controlled by `PAPERS_PDF_REPORT`/`PAPERS_WEASYPRINT_BIN`.
 - [x] Emit the report artifacts from `paper-jobs` in a dedicated
-      `reporting` stage, including a metadata-only fallback when the
-      agent review fails.
+      `reporting` stage.
 - [x] Ask the live agent backend for Russian free-text values while
       keeping English JSON keys and English search queries.
+
+## Phase 9 — Full-Text Reviews Worth Reading
+
+- [x] Screen ranked candidates with a dedicated model call and review at
+      most `PAPERS_MAX_REVIEWED_PAPERS` (30) of the most relevant ones,
+      dropping verdicts below `PAPERS_MIN_RELEVANCE_PERCENT` (50).
+- [x] Review the extracted article instead of the annotation: the prompt
+      asks for the study kind, its conditions, and the main results, and
+      long texts are cut by section priority, not by head.
+- [x] Reshape the table into `Название`, `Авторы`, `Год`,
+      `Эксперимент/модель`, `Условия`, `Результаты`, `Ссылка` with
+      Russian cell values, and replace the per-paper abstract notes with
+      one `Общий обзор` paragraph.
+- [x] Fail the job with a message instead of shipping a metadata-only
+      report when no model review survives.
+- [ ] Verify live end-to-end output against a real article set.
 
 ## Later
 

@@ -101,8 +101,8 @@ The response contains the job `id`. Clients can:
 - Subscribe to `GET /jobs/{id}/events` for SSE progress.
 - Fetch an artifact with `GET /jobs/{id}/artifacts/{name}`. Common
   outputs include `research-brief.json`, `search-results.json`,
-  `paper-0001.txt`, `review-report.json`, `review-report.md`,
-  `review-report.html`, and `review-report.pdf`.
+  `relevance-screening.json`, `paper-0001.txt`, `review-report.json`,
+  `review-report.md`, `review-report.html`, and `review-report.pdf`.
 - Request cancellation with `DELETE /jobs/{id}`.
 
 The same API can be embedded as a library; the executable supplies the
@@ -112,22 +112,48 @@ SQLite/filesystem job stores.
 ## Research report artifacts
 
 After the reviewing stage the `reporting` stage renders a Russian-language
-summary of every parsed paper into `review-report.md` and `review-report.html`,
+summary of every reviewed paper into `review-report.md` and `review-report.html`,
 and then compiles the HTML into `review-report.pdf`. The table columns are
-`Название`, `Авторы`, `год`, `Эксперимент/модель`, `условия`, `Результаты`,
+`Название`, `Авторы`, `Год`, `Эксперимент/модель`, `Условия`, `Результаты`,
 `Ссылка`. DOI is preferred as the link, falling back to the provider PDF or
-abstract URL.
+abstract URL. Every cell comes from the structured review of the full article
+text: `Эксперимент/модель` states only whether the work is experimental, a
+computational or mathematical model, or both; `Условия` carries the
+experimental/modelling conditions; `Результаты` carries the main findings.
+Below the table, a single `Общий обзор` paragraph summarises everything the
+run found; it replaces the earlier per-paper abstract notes.
 
 Individual backend problems no longer abort the whole review: malformed or
 ungrounded answers are repaired per paper, and each repair or skipped stage is
 recorded as a job failure (the job ends in `partial` instead of losing every
-review). If the reviewing stage fails outright, or no paper review survives, the
-job still produces the report from the parsed papers themselves: the
-`Эксперимент/модель` and `Результаты` columns are filled with short excerpts
-from the Methods/Experiments and Results/Conclusion sections (or the abstract),
-`условия` carries the year, DOI, and source provider, and each abstract becomes
-a per-paper note, so a run is never wasted. A PDF compiler failure is recorded
-as a `reporting` stage failure and the Markdown/HTML artifacts remain available.
+review). A report built without model reviews would only restate provider
+metadata, so when the reviewing stage fails outright, or no paper review
+survives, the job ends in `failed` with an explanatory `error` message and no
+`review-report.*` artifacts are written; the collected
+`search-results.json` and `paper-*.txt` artifacts stay available for
+diagnostics. A PDF compiler failure is recorded as a `reporting` stage failure
+and the Markdown/HTML artifacts remain available.
+
+## Selecting which papers to review
+
+Ranked candidates are not reviewed blindly. A `screening` stage asks the model
+for one relevance verdict per candidate (title plus a short abstract), keeps
+the verdicts at or above the relevance threshold, and caps the survivors, so
+only the most useful papers are downloaded, parsed, and reviewed in full. The
+verdicts are stored in the `relevance-screening.json` artifact. If the
+screening call itself fails, the pipeline falls back to the ranking order
+instead of aborting; if nothing passes the threshold, the job fails.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PAPERS_MAX_REVIEWED_PAPERS` | `30` | Upper bound on fully reviewed papers per job. |
+| `PAPERS_MIN_RELEVANCE_PERCENT` | `50` | Relevance verdicts below this percentage are dropped. |
+| `PAPERS_REVIEW_TEXT_CHARS` | `180000` | How much extracted article text the model is shown per review. |
+
+The last variable matters because long articles do not fit into a single
+context window: the pipeline keeps the Methods/Experiments, Results, and
+Conclusions sections first and marks the omitted tail, so quoted evidence stays
+verbatim and checkable.
 
 Compilation uses [WeasyPrint](https://weasyprint.readthedocs.io/) and is
 controlled by environment variables:

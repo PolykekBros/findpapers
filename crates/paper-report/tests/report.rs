@@ -1,11 +1,9 @@
 use paper_models::{
     CitationStatus, CitationVerification, Evidence, EvidenceClaim, LiteratureSynthesis, Paper,
-    PaperLink, PaperLinkRel, PaperReview, ResearchBrief,
+    PaperLink, PaperLinkRel, PaperReview, ResearchBrief, StudyType,
 };
 use paper_parsing::{PaperSection, ParsedPaper, Reference};
-use paper_report::{
-    COLUMNS, PdfCompiler, build_metadata_report, build_report, render_html, render_markdown,
-};
+use paper_report::{COLUMNS, PdfCompiler, build_report, render_html, render_markdown};
 use paper_review::ReviewReport;
 
 fn claim(statement: &str, quote: &str, confidence: u8) -> EvidenceClaim {
@@ -72,6 +70,12 @@ fn report() -> ReviewReport {
         reviews: vec![PaperReview {
             paper_id: "arxiv:1".to_string(),
             summary: claim("Работа описывает графовую модель.", "Grounded quote.", 90),
+            study_type: StudyType::ComputationalModel,
+            conditions: vec![claim(
+                "Корпус 10k статей, обучение 30 эпох.",
+                "Grounded quote.",
+                80,
+            )],
             methods: vec![claim(
                 "Эксперимент на корпусе 10k статей.",
                 "Grounded quote.",
@@ -89,6 +93,8 @@ fn report() -> ReviewReport {
             uncertainties: vec!["Не хватает деталей предобработки".to_string()],
         }],
         synthesis: LiteratureSynthesis {
+            overview: "Большинство работ строят графовые модели и проверяют их на одном корпусе."
+                .to_string(),
             themes: vec![claim("Тема: графовые модели.", "Grounded quote.", 75)],
             agreements: Vec::new(),
             disagreements: Vec::new(),
@@ -132,7 +138,11 @@ fn markdown_table_uses_the_seven_required_columns() {
     assert!(markdown.contains("А. Иванов, B. Smith"));
     assert!(markdown.contains("2024"));
     assert!(markdown.contains("Точность выросла на 5%.<br>Отмечена стабильность"));
-    assert!(markdown.contains("разделы: Methods"));
+    // The study-kind column shows only the kind, conditions come from the conditions claims.
+    assert!(
+        markdown.contains("| Модель (вычислительная) | Корпус 10k статей, обучение 30 эпох. |")
+    );
+    assert!(!markdown.contains("разделы: Methods"));
     assert!(markdown.contains("Обзор методов поиска статей"));
 }
 
@@ -165,6 +175,8 @@ fn html_declares_a_complete_russian_document() {
     assert!(html.contains("<meta charset=\"utf-8\">"));
     assert!(html.contains("size: A4 landscape"));
     assert!(html.contains("<th>Эксперимент/модель</th>"));
+    assert!(html.contains("<th>Условия</th>"));
+    assert!(html.contains("<h2>Общий обзор</h2>"));
     assert!(html.contains("<h2>Синтез</h2>"));
     assert!(html.contains("проверено ссылок:</b> 1 (1 не подтверждено)"));
     assert!(html.trim_end().ends_with("</html>"));
@@ -231,35 +243,10 @@ fn environment_lookup_controls_the_compiler() {
 }
 
 #[test]
-fn metadata_fallback_fills_content_columns_from_the_parsed_text() {
-    let view = build_metadata_report(&brief(), &[parsed_paper()], "2026-01-01T00:00:00Z".into());
-    let markdown = render_markdown(&view);
-
-    assert_eq!(view.rows.len(), 1);
-    let row = &view.rows[0];
-    // The Methods section is quoted into the experiment column instead of a dash.
-    assert!(row.experiment.contains("Methods: Grounded quote."));
-    // No Results section exists, so the abstract stands in.
-    assert!(row.results.contains("Abstract text"));
-    assert!(row.conditions.contains("год: 2024"));
-    assert!(row.conditions.contains("DOI: 10.1234/abcd"));
-    assert!(row.conditions.contains("источник: arxiv"));
-    // The reader is told the columns are unverified excerpts.
-    assert!(
-        view.uncertainties
-            .iter()
-            .any(|entry| entry.contains("без проверки моделью"))
-    );
-    // Abstracts become per-paper notes so the overall picture is still readable.
-    assert_eq!(view.notes.len(), 1);
-    assert_eq!(view.notes[0].summary, "Abstract text");
-    assert!(markdown.contains("Methods: Grounded quote."));
-}
-
-#[test]
-fn reviewed_reports_fall_back_to_heuristics_only_for_empty_columns() {
+fn columns_come_only_from_the_structured_review() {
     let mut partial = report();
     partial.reviews[0].methods.clear();
+    partial.reviews[0].conditions.clear();
     partial.reviews[0].findings.clear();
     let view = build_report(
         &brief(),
@@ -268,15 +255,85 @@ fn reviewed_reports_fall_back_to_heuristics_only_for_empty_columns() {
         "2026-01-01T00:00:00Z".into(),
     );
 
-    // Both content columns come from the parsed sections, not from dashes.
-    assert!(view.rows[0].experiment.contains("Methods: Grounded quote."));
-    assert!(view.rows[0].results.contains("Abstract text"));
-    // The summary claim survives, so this is not treated as a full fallback.
-    assert_eq!(view.notes[0].summary, "Работа описывает графовую модель.");
+    // Nothing is guessed from section names any more: an unstated cell stays a dash, while the
+    // study kind is always known from the structured field.
+    assert_eq!(view.rows[0].experiment, "Модель (вычислительная)");
+    assert_eq!(view.rows[0].conditions, "—");
+    assert_eq!(view.rows[0].results, "—");
 }
 
 #[test]
-fn heuristics_report_failures_and_keep_surviving_reviews() {
+fn unclear_study_type_reports_the_models_caveats() {
+    let mut unclear = report();
+    unclear.reviews[0].study_type = StudyType::Unclear;
+    unclear.reviews[0]
+        .uncertainties
+        .push("тип работы не описан в тексте".to_string());
+    let view = build_report(
+        &brief(),
+        &unclear,
+        &[parsed_paper()],
+        "2026-01-01T00:00:00Z".into(),
+    );
+
+    assert!(
+        view.rows[0]
+            .experiment
+            .starts_with("Тип работы не указан\nоговорки:")
+    );
+    assert!(
+        view.rows[0]
+            .experiment
+            .contains("тип работы не описан в тексте")
+    );
+}
+
+#[test]
+fn overview_replaces_the_per_paper_abstract_section() {
+    let view = build_report(
+        &brief(),
+        &report(),
+        &[parsed_paper()],
+        "2026-01-01T00:00:00Z".into(),
+    );
+    let markdown = render_markdown(&view);
+    let html = render_html(&view);
+
+    assert_eq!(
+        view.overview,
+        "Большинство работ строят графовые модели и проверяют их на одном корпусе."
+    );
+    assert!(markdown.contains("## Общий обзор"));
+    assert!(!markdown.contains("Краткие выводы по работам"));
+    assert!(!markdown.contains("Abstract text"));
+    assert!(html.contains("Большинство работ строят графовые модели"));
+    assert!(!html.contains("Краткие выводы по работам"));
+}
+
+#[test]
+fn overview_falls_back_to_study_kind_counts() {
+    let mut silent = report();
+    silent.synthesis.overview.clear();
+    let view = build_report(
+        &brief(),
+        &silent,
+        &[parsed_paper()],
+        "2026-01-01T00:00:00Z".into(),
+    );
+
+    assert!(
+        view.overview
+            .contains("Просмотрено одна работа: 1 вычислительная модель")
+    );
+    assert!(
+        view.overview
+            .contains("проверено 1 библиографических связей")
+            || view.overview.contains("По ним проверено 1")
+    );
+}
+
+#[test]
+fn report_lists_review_failures_and_keeps_surviving_reviews() {
     let mut partial = report();
     partial.reviews.truncate(1);
     partial.failures.push(paper_review::ReviewFailure {

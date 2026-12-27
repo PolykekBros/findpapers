@@ -1,5 +1,8 @@
 use crate::Result;
-use paper_models::{CitationVerification, LiteratureSynthesis, PaperReview, ResearchBrief};
+use paper_models::{
+    CitationVerification, LiteratureSynthesis, Paper, PaperReview, RelevanceAssessment,
+    ResearchBrief,
+};
 use paper_parsing::ParsedPaper;
 use std::{future::Future, pin::Pin};
 
@@ -14,6 +17,36 @@ pub trait AgentBackend: Send + Sync {
         _model: &'a str,
     ) -> AgentFuture<'a, ResearchBrief> {
         self.plan(prompt)
+    }
+
+    /// Ranks candidate papers by how well they fit the brief, using metadata only.
+    ///
+    /// Backends without a screening prompt keep the incoming order by reporting every candidate
+    /// as fully relevant, which leaves the caller's ranking in charge.
+    fn screen_relevance<'a>(
+        &'a self,
+        _brief: &'a ResearchBrief,
+        candidates: &'a [Paper],
+    ) -> AgentFuture<'a, Vec<RelevanceAssessment>> {
+        Box::pin(async move {
+            Ok(candidates
+                .iter()
+                .map(|paper| RelevanceAssessment {
+                    paper_id: paper.id.clone(),
+                    relevance_percent: 100,
+                    reason: String::new(),
+                })
+                .collect())
+        })
+    }
+
+    fn screen_relevance_with_model<'a>(
+        &'a self,
+        brief: &'a ResearchBrief,
+        candidates: &'a [Paper],
+        _model: &'a str,
+    ) -> AgentFuture<'a, Vec<RelevanceAssessment>> {
+        self.screen_relevance(brief, candidates)
     }
 
     fn review_paper<'a>(&'a self, paper: &'a ParsedPaper) -> AgentFuture<'a, PaperReview>;
@@ -66,6 +99,23 @@ impl<T: AgentBackend + ?Sized> AgentBackend for Box<T> {
         model: &'a str,
     ) -> AgentFuture<'a, ResearchBrief> {
         (**self).plan_with_model(prompt, model)
+    }
+
+    fn screen_relevance<'a>(
+        &'a self,
+        brief: &'a ResearchBrief,
+        candidates: &'a [Paper],
+    ) -> AgentFuture<'a, Vec<RelevanceAssessment>> {
+        (**self).screen_relevance(brief, candidates)
+    }
+
+    fn screen_relevance_with_model<'a>(
+        &'a self,
+        brief: &'a ResearchBrief,
+        candidates: &'a [Paper],
+        model: &'a str,
+    ) -> AgentFuture<'a, Vec<RelevanceAssessment>> {
+        (**self).screen_relevance_with_model(brief, candidates, model)
     }
 
     fn review_paper<'a>(&'a self, paper: &'a ParsedPaper) -> AgentFuture<'a, PaperReview> {

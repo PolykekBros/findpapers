@@ -1,6 +1,6 @@
 use paper_models::{
     CitationStatus, CitationVerification, Evidence, EvidenceClaim, LiteratureSynthesis, Paper,
-    PaperLink, PaperReview, ResearchBrief, SearchTask,
+    PaperLink, PaperReview, RelevanceAssessment, ResearchBrief, SearchTask, StudyType,
 };
 use paper_parsing::{PaperSection, ParsedPaper, Reference};
 use paper_review::{PaperReviewService, ReviewError, testing::MockAgentBackend};
@@ -70,6 +70,17 @@ fn paper_review() -> PaperReview {
             "paper-1",
             "A graph method ranks candidate papers.",
         ),
+        study_type: StudyType::ComputationalModel,
+        conditions: vec![EvidenceClaim {
+            statement: "The graph is trained on a corpus of 10k abstracts.".to_string(),
+            evidence: vec![Evidence {
+                paper_id: "paper-1".to_string(),
+                section: Some("Methods".to_string()),
+                quote: "A corpus of 10k abstracts.".to_string(),
+            }],
+            confidence_percent: 65,
+            uncertainty: None,
+        }],
         methods: Vec::new(),
         findings: Vec::new(),
         limitations: vec![EvidenceClaim {
@@ -84,6 +95,7 @@ fn paper_review() -> PaperReview {
 
 fn synthesis() -> LiteratureSynthesis {
     LiteratureSynthesis {
+        overview: "Graph methods rank papers, but the evidence base is thin.".to_string(),
         themes: vec![claim(
             "Graph methods can rank papers.",
             "paper-1",
@@ -214,5 +226,107 @@ async fn records_failures_when_citation_checks_miss_extracted_references() {
             .iter()
             .any(|failure| failure.target == "citations"
                 && failure.message.contains("0 of 1 extracted references"))
+    );
+}
+
+fn candidate(id: &str, summary: &str) -> Paper {
+    Paper {
+        id: id.to_string(),
+        title: format!("Candidate {id}"),
+        authors: Vec::new(),
+        summary: summary.to_string(),
+        published: "2024".to_string(),
+        doi: None,
+        links: Vec::new(),
+    }
+}
+
+fn verdict(paper_id: &str, relevance_percent: u8, reason: &str) -> RelevanceAssessment {
+    RelevanceAssessment {
+        paper_id: paper_id.to_string(),
+        relevance_percent,
+        reason: reason.to_string(),
+    }
+}
+
+#[tokio::test]
+async fn screening_keeps_the_best_candidates_up_to_the_limit() {
+    let candidates = vec![
+        candidate("paper-a", "Graph ranking of papers."),
+        candidate("paper-b", "Unrelated survey of compilers."),
+        candidate("paper-c", "Graph ranking with transformers."),
+    ];
+    let backend = backend().with_relevance(vec![
+        verdict("paper-b", 61, "Смежная область."),
+        verdict("paper-c", 90, "Прямое применение графов."),
+        verdict("paper-a", 90, "Прямое применение графов."),
+        verdict("paper-unknown", 100, "Выдуманная работа."),
+    ]);
+    let service = PaperReviewService::new(backend);
+
+    let selected = service
+        .screen_relevance(&brief(), &candidates, 2)
+        .await
+        .unwrap();
+
+    // Unknown IDs are dropped, the two 90% verdicts win, and the finder order breaks the tie.
+    assert_eq!(
+        selected
+            .iter()
+            .map(|assessment| assessment.paper_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["paper-a", "paper-c"]
+    );
+}
+
+#[tokio::test]
+async fn screening_applies_the_relevance_threshold_and_repairs_reasons() {
+    let candidates = vec![
+        candidate("paper-a", "Graph ranking of papers."),
+        candidate("paper-b", "A generic review mentioning graphs once."),
+    ];
+    let objective = brief().objective;
+    let strict_backend = backend().with_relevance(vec![
+        verdict("paper-a", 40, &objective),
+        verdict("paper-b", 10, ""),
+    ]);
+    let service = PaperReviewService::new(strict_backend).with_min_relevance(50);
+
+    let selected = service
+        .screen_relevance(&brief(), &candidates, 10)
+        .await
+        .unwrap();
+
+    assert!(selected.is_empty());
+
+    let lenient =
+        PaperReviewService::new(backend().with_relevance(vec![verdict("paper-a", 70, &objective)]))
+            .screen_relevance(&brief(), &candidates, 10)
+            .await
+            .unwrap();
+
+    // An echoed objective is replaced by something the reader can actually use.
+    assert_eq!(lenient.len(), 1);
+    assert!(lenient[0].reason.starts_with("по аннотации: "));
+}
+
+#[tokio::test]
+async fn review_keeps_the_study_kind_conditions_and_synthesis_overview() {
+    let service = PaperReviewService::new(backend());
+    let report = service
+        .review_literature(&brief(), &[parsed_paper()])
+        .await
+        .unwrap();
+
+    assert_eq!(report.reviews[0].study_type, StudyType::ComputationalModel);
+    assert_eq!(report.reviews[0].conditions.len(), 1);
+    // The conditions claim has no grounded quote, so it is marked instead of silently dropped.
+    assert_eq!(
+        report.reviews[0].conditions[0].uncertainty.as_deref(),
+        Some(paper_review::UNVERIFIED_NOTE)
+    );
+    assert_eq!(
+        report.synthesis.overview,
+        "Graph methods rank papers, but the evidence base is thin."
     );
 }

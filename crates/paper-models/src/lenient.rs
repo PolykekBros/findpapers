@@ -9,7 +9,7 @@
 
 use crate::{
     CitationStatus, CitationVerification, DateCutoff, Evidence, EvidenceClaim, LiteratureSynthesis,
-    PaperReview, ResearchBrief, SearchTask,
+    PaperReview, RelevanceAssessment, ResearchBrief, SearchTask, StudyType,
 };
 use serde_json::{Map, Value};
 
@@ -168,6 +168,8 @@ pub fn review(value: &Value) -> PaperReview {
         return PaperReview {
             paper_id: String::new(),
             summary: claim(&Value::Null),
+            study_type: StudyType::default(),
+            conditions: Vec::new(),
             methods: Vec::new(),
             findings: Vec::new(),
             limitations: Vec::new(),
@@ -177,6 +179,12 @@ pub fn review(value: &Value) -> PaperReview {
     PaperReview {
         paper_id: required_string(map, "paper_id"),
         summary: claim(map.get("summary").unwrap_or(&Value::Null)),
+        study_type: study_type(
+            map.get("study_type")
+                .or_else(|| map.get("experiment_or_model"))
+                .unwrap_or(&Value::Null),
+        ),
+        conditions: claim_list(map, "conditions"),
         methods: claim_list(map, "methods"),
         findings: claim_list(map, "findings"),
         limitations: claim_list(map, "limitations"),
@@ -184,8 +192,98 @@ pub fn review(value: &Value) -> PaperReview {
     }
 }
 
+/// Maps whatever the model wrote about the study kind onto [`StudyType`].
+///
+/// Models do not stick to the enum: they answer `"experiment"`, `"DFT calculations"`, or a whole
+/// sentence. Keyword matching keeps the column meaningful instead of discarding the answer.
+pub fn study_type(value: &Value) -> StudyType {
+    let text = string_of(value).to_lowercase();
+    if text.trim().is_empty() {
+        return StudyType::Unclear;
+    }
+    let experimental = [
+        "both",
+        "experiment",
+        "measurement",
+        "synthes",
+        "sample",
+        "specimen",
+        "fabricat",
+        "xrd",
+        "xps",
+        "эксперимент",
+        "измерен",
+        "синтез",
+        "образц",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker));
+    let modelled = [
+        "both",
+        "model",
+        "computat",
+        "simulation",
+        "dft",
+        "theoretical",
+        "theory",
+        "mathemat",
+        "analytic",
+        "модель",
+        "расчёт",
+        "расчет",
+        "симуляц",
+        "теоретич",
+        "вычислител",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker));
+    match (experimental, modelled) {
+        (true, true) => StudyType::Both,
+        (true, false) => StudyType::Experimental,
+        (false, true) => {
+            if text.contains("mathemat") || text.contains("математ") || text.contains("analytic")
+            {
+                StudyType::MathematicalModel
+            } else {
+                StudyType::ComputationalModel
+            }
+        }
+        (false, false) => StudyType::Unclear,
+    }
+}
+
+/// Extracts relevance verdicts from either `{"papers": [...]}` or a bare array.
+pub fn relevance_list(value: &Value) -> Vec<RelevanceAssessment> {
+    let items = match value {
+        Value::Array(items) => items,
+        Value::Object(map) => match map.get("papers").or(map.get("relevance")) {
+            Some(Value::Array(items)) => items,
+            Some(other) => return vec![relevance(other)],
+            None => return Vec::new(),
+        },
+        _ => return Vec::new(),
+    };
+    items.iter().map(relevance).collect()
+}
+
+fn relevance(value: &Value) -> RelevanceAssessment {
+    let Value::Object(map) = value else {
+        return RelevanceAssessment {
+            paper_id: String::new(),
+            relevance_percent: 0,
+            reason: string_of(value),
+        };
+    };
+    RelevanceAssessment {
+        paper_id: required_string(map, "paper_id"),
+        relevance_percent: percent(map, &["relevance_percent", "relevance", "score"]),
+        reason: first_string(map, &["reason", "justification", "note"]),
+    }
+}
+
 pub fn synthesis(value: &Value) -> LiteratureSynthesis {
     let empty = || LiteratureSynthesis {
+        overview: String::new(),
         themes: Vec::new(),
         agreements: Vec::new(),
         disagreements: Vec::new(),
@@ -196,6 +294,7 @@ pub fn synthesis(value: &Value) -> LiteratureSynthesis {
         return empty();
     };
     LiteratureSynthesis {
+        overview: first_string(map, &["overview", "summary", "conclusion"]),
         themes: claim_list(map, "themes"),
         agreements: claim_list(map, "agreements"),
         disagreements: claim_list(map, "disagreements"),
@@ -337,6 +436,61 @@ mod tests {
         assert_eq!(review.paper_id, "p1");
         assert!(review.summary.statement.is_empty());
         assert!(review.methods.is_empty());
+        assert_eq!(review.study_type, StudyType::Unclear);
+        assert!(review.conditions.is_empty());
+    }
+
+    #[test]
+    fn reads_study_type_and_conditions() {
+        let value: Value = serde_json::from_str(
+            r#"{"paper_id":"p1","study_type":"both","conditions":[{"statement":"PBE0, 300 K"}]}"#,
+        )
+        .unwrap();
+        let review = review(&value);
+        assert_eq!(review.study_type, StudyType::Both);
+        assert_eq!(review.conditions[0].statement, "PBE0, 300 K");
+    }
+
+    #[test]
+    fn study_type_falls_back_to_keyword_matching() {
+        assert_eq!(
+            study_type(&Value::String("Эксперимент: синтез образцов".to_string())),
+            StudyType::Experimental
+        );
+        assert_eq!(
+            study_type(&Value::String("DFT calculations".to_string())),
+            StudyType::ComputationalModel
+        );
+        assert_eq!(
+            study_type(&Value::String("analytical model".to_string())),
+            StudyType::MathematicalModel
+        );
+        assert_eq!(
+            study_type(&Value::String("synthesis and DFT modelling".to_string())),
+            StudyType::Both
+        );
+        assert_eq!(
+            study_type(&Value::String("review".to_string())),
+            StudyType::Unclear
+        );
+        assert_eq!(study_type(&Value::Null), StudyType::Unclear);
+    }
+
+    #[test]
+    fn relevance_accepts_wrapped_or_bare_arrays() {
+        let wrapped: Value = serde_json::from_str(
+            r#"{"papers":[{"paper_id":"p1","relevance_percent":"120","reason":"по теме"}]}"#,
+        )
+        .unwrap();
+        let assessments = relevance_list(&wrapped);
+        assert_eq!(assessments.len(), 1);
+        assert_eq!(assessments[0].paper_id, "p1");
+        assert_eq!(assessments[0].relevance_percent, 100);
+        let bare: Value =
+            serde_json::from_str(r#"[{"paper_id":"p2","score":40,"reason":"крайне далеко"}]"#)
+                .unwrap();
+        assert_eq!(relevance_list(&bare)[0].relevance_percent, 40);
+        assert!(relevance_list(&Value::Null).is_empty());
     }
 
     #[test]

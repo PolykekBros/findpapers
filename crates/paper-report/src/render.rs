@@ -20,6 +20,8 @@ pub fn render_markdown(report: &ResearchReport) -> String {
 
     if report.rows.is_empty() {
         out.push_str("_Не удалось получить ни одного проверенного обзора, таблица пуста._\n");
+        out.push_str("\n## Общий обзор\n\n");
+        out.push_str(&format!("{}\n", inline(&overview_text(report))));
         return out;
     }
 
@@ -57,24 +59,8 @@ pub fn render_markdown(report: &ResearchReport) -> String {
         out.push_str(" |\n");
     }
 
-    out.push_str("\n## Краткие выводы по работам\n\n");
-    for note in &report.notes {
-        out.push_str(&format!("### {}\n\n", inline(&note.title)));
-        out.push_str(&format!("- **Резюме:** {}\n", inline(&note.summary)));
-        if !note.limitations.is_empty() {
-            out.push_str(&format!(
-                "- **Ограничения:** {}\n",
-                note.limitations.join("; ")
-            ));
-        }
-        if !note.uncertainties.is_empty() {
-            out.push_str(&format!(
-                "- **Неопределённости:** {}\n",
-                note.uncertainties.join("; ")
-            ));
-        }
-        out.push('\n');
-    }
+    out.push_str("\n## Общий обзор\n\n");
+    out.push_str(&format!("{}\n\n", inline(&overview_text(report))));
 
     if !report.synthesis.is_empty() {
         out.push_str("## Синтез\n\n");
@@ -105,6 +91,18 @@ pub fn render_markdown(report: &ResearchReport) -> String {
         "Утверждения опираются на цитаты из загруженных текстов; проценты — уверенность модели.\n",
     );
     out
+}
+
+/// The overall description, with a stable fallback so the section is never blank.
+fn overview_text(report: &ResearchReport) -> String {
+    let overview = report.overview.trim();
+    if overview.is_empty() {
+        return format!(
+            "Модель не сформулировала общий вывод; в таблице {}. Синтез ниже описывает темы,              согласия и расхождения между работами.",
+            report.rows.len()
+        );
+    }
+    overview.to_string()
 }
 
 /// Renders a standalone HTML document with print CSS for WeasyPrint.
@@ -139,6 +137,11 @@ pub fn render_html(report: &ResearchReport) -> String {
         out.push_str(
             "<p class=\"empty\">Не удалось получить ни одного проверенного обзора, таблица пуста.</p>\n",
         );
+        out.push_str("<h2>Общий обзор</h2>\n");
+        out.push_str(&format!(
+            "<p class=\"overview\">{}</p>\n",
+            escape(&overview_text(report))
+        ));
         out.push_str("</body>\n</html>\n");
         return out;
     }
@@ -170,28 +173,11 @@ pub fn render_html(report: &ResearchReport) -> String {
     }
     out.push_str("</tbody>\n</table>\n");
 
-    out.push_str("<h2>Краткие выводы по работам</h2>\n");
-    for note in &report.notes {
-        out.push_str(&format!("<h3>{}</h3>\n", escape(&note.title)));
-        out.push_str("<ul>\n");
-        out.push_str(&format!(
-            "<li><b>Резюме:</b> {}</li>\n",
-            escape(&note.summary)
-        ));
-        if !note.limitations.is_empty() {
-            out.push_str(&format!(
-                "<li><b>Ограничения:</b> {}</li>\n",
-                escape(&note.limitations.join("; "))
-            ));
-        }
-        if !note.uncertainties.is_empty() {
-            out.push_str(&format!(
-                "<li><b>Неопределённости:</b> {}</li>\n",
-                escape(&note.uncertainties.join("; "))
-            ));
-        }
-        out.push_str("</ul>\n");
-    }
+    out.push_str("<h2>Общий обзор</h2>\n");
+    out.push_str(&format!(
+        "<p class=\"overview\">{}</p>\n",
+        escape(&overview_text(report))
+    ));
 
     if !report.synthesis.is_empty() {
         out.push_str("<h2>Синтез</h2>\n");
@@ -267,6 +253,7 @@ ul { margin: 0 0 8pt; padding-left: 14pt; }
 li { margin-bottom: 3pt; }
 .conf { color: #666; white-space: nowrap; }
 .src { color: #666; font-size: 8pt; }
+p.overview { margin: 0 0 8pt; }
 .empty { font-style: italic; }
 .footnote { color: #666; font-size: 8pt; margin-top: 12pt; }
 "#;

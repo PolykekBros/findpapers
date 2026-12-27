@@ -1,7 +1,9 @@
 use crate::{
-    FilesystemArtifactStore, JobError, JobEventKind, JobStage, JobStatus, Result, SqliteJobStore,
+    FilesystemArtifactStore, JobError, JobEventKind, JobStage, JobStatus, PipelineConfig, Result,
+    SqliteJobStore,
 };
 use paper_finder::{PaperFinder, SearchQuery};
+use paper_models::{Paper, RelevanceAssessment};
 use paper_parsing::{PaperDownloader, PaperParser};
 use paper_report::PdfCompiler;
 use paper_review::{AgentBackend, PaperReviewService};
@@ -14,6 +16,7 @@ struct Components<B, D, P> {
     parser: P,
     reviewer: PaperReviewService<B>,
     pdf_compiler: PdfCompiler,
+    pipeline: PipelineConfig,
 }
 
 struct ActiveJob {
@@ -59,6 +62,30 @@ where
         )
     }
 
+    /// Same construction with explicitly chosen selection limits (top-N and relevance threshold).
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_pipeline_config(
+        finder: PaperFinder,
+        downloader: D,
+        parser: P,
+        backend: B,
+        store: Arc<SqliteJobStore>,
+        artifacts: Arc<FilesystemArtifactStore>,
+        pdf_compiler: PdfCompiler,
+        pipeline: PipelineConfig,
+    ) -> Self {
+        Self::build(
+            finder,
+            downloader,
+            parser,
+            backend,
+            store,
+            artifacts,
+            pdf_compiler,
+            pipeline,
+        )
+    }
+
     /// Same construction with an explicitly chosen PDF compiler.
     pub fn with_pdf_compiler(
         finder: PaperFinder,
@@ -69,13 +96,39 @@ where
         artifacts: Arc<FilesystemArtifactStore>,
         pdf_compiler: PdfCompiler,
     ) -> Self {
+        Self::build(
+            finder,
+            downloader,
+            parser,
+            backend,
+            store,
+            artifacts,
+            pdf_compiler,
+            PipelineConfig::from_env(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        finder: PaperFinder,
+        downloader: D,
+        parser: P,
+        backend: B,
+        store: Arc<SqliteJobStore>,
+        artifacts: Arc<FilesystemArtifactStore>,
+        pdf_compiler: PdfCompiler,
+        pipeline: PipelineConfig,
+    ) -> Self {
+        let reviewer =
+            PaperReviewService::new(backend).with_min_relevance(pipeline.min_relevance_percent);
         Self {
             components: Arc::new(Components {
                 finder,
                 downloader,
                 parser,
-                reviewer: PaperReviewService::new(backend),
+                reviewer,
                 pdf_compiler,
+                pipeline,
             }),
             store,
             artifacts,
@@ -387,9 +440,99 @@ where
         });
     }
 
+    // Screening decides which candidates are worth a full-text review: it reads only titles and
+    // abstracts, so irrelevant hits never cost a download, a parse, or a model call.
+    let max_reviewed = components.pipeline.max_reviewed;
+    progress(
+        &store,
+        job_id,
+        JobStage::Screening,
+        &format!(
+            "Screening {} candidates down to the {max_reviewed} most relevant",
+            ranked.papers.len()
+        ),
+    )?;
+    let screening = match model.as_deref() {
+        Some(model) => {
+            components
+                .reviewer
+                .screen_relevance_with_model(&brief, &ranked.papers, max_reviewed, model)
+                .await
+        }
+        None => {
+            components
+                .reviewer
+                .screen_relevance(&brief, &ranked.papers, max_reviewed)
+                .await
+        }
+    };
+    let assessments: Vec<RelevanceAssessment> = match screening {
+        Ok(assessments) => assessments,
+        Err(error) => {
+            record_failure(
+                &store,
+                job_id,
+                JobStage::Screening,
+                "agent_backend",
+                &error.to_string(),
+            )?;
+            // Without verdicts the ranking order is all that is left; keep the top of it.
+            ranked
+                .papers
+                .iter()
+                .take(max_reviewed)
+                .map(|paper| RelevanceAssessment {
+                    paper_id: paper.id.clone(),
+                    relevance_percent: 100,
+                    reason: "ранжирование провайдера: оценка релевантности не удалась".to_string(),
+                })
+                .collect()
+        }
+    };
+    if assessments.is_empty() {
+        record_failure(
+            &store,
+            job_id,
+            JobStage::Screening,
+            "screening",
+            "ни одна найденная работа не показалась релевантной запросу",
+        )?;
+        return Ok(JobStatus::Failed);
+    }
+    let selected: Vec<Paper> = assessments
+        .iter()
+        .filter_map(|assessment| {
+            ranked
+                .papers
+                .iter()
+                .find(|paper| paper.id == assessment.paper_id)
+                .cloned()
+        })
+        .collect();
+    save_artifact(
+        &store,
+        &artifacts,
+        job_id,
+        "relevance-screening.json",
+        "application/json",
+        &serde_json::to_vec_pretty(&assessments)?,
+    )
+    .await?;
+    store.append_event(
+        job_id,
+        JobEventKind::Progress,
+        Some(JobStage::Screening),
+        &format!("Selected {} papers for full-text review", selected.len()),
+        None,
+        None,
+    )?;
+    if is_cancelled(&cancellation) {
+        return Ok(JobStatus::Cancelled);
+    }
+
     let mut parsed_papers = Vec::new();
-    let paper_count = ranked.papers.len() as i64;
-    for (index, paper) in ranked.papers.into_iter().enumerate() {
+    let paper_count = selected.len() as i64;
+    for (index, paper) in selected.into_iter().enumerate() {
         if is_cancelled(&cancellation) {
             return Ok(JobStatus::Cancelled);
         }
@@ -498,29 +641,9 @@ where
     };
     let report = match review {
         Ok(report) => report,
-        Err(error) => {
-            record_failure(
-                &store,
-                job_id,
-                JobStage::Reviewing,
-                "agent_backend",
-                &error.to_string(),
-            )?;
-            // Still deliver a bibliographic table so the run is not wasted.
-            progress(
-                &store,
-                job_id,
-                JobStage::Reporting,
-                "Rendering a bibliographic table because the review failed",
-            )?;
-            let view = paper_report::build_metadata_report(
-                &brief,
-                &parsed_papers,
-                paper_report::timestamp(),
-            );
-            save_report_artifacts(&store, &artifacts, job_id, &view, &components).await?;
-            return Ok(JobStatus::Partial);
-        }
+        // A report nobody can trust is worse than no report: the job says what failed and
+        // deliberately leaves no Markdown/HTML/PDF artifacts behind.
+        Err(error) => return fail_without_report(&store, job_id, &error.to_string()),
     };
     // Per-paper problems were repaired or skipped inside the review; surface them as job
     // failures so the run reports Partial instead of silently dropping content.
@@ -534,17 +657,12 @@ where
         )?;
     }
     if report.reviews.is_empty() {
-        // Nothing survived the review; fall back to the metadata-only table.
-        progress(
-            &store,
-            job_id,
-            JobStage::Reporting,
-            "Rendering a bibliographic table because no paper review succeeded",
-        )?;
-        let view =
-            paper_report::build_metadata_report(&brief, &parsed_papers, paper_report::timestamp());
-        save_report_artifacts(&store, &artifacts, job_id, &view, &components).await?;
-        return Ok(JobStatus::Partial);
+        let detail = report
+            .failures
+            .first()
+            .map(|failure| format!("{}: {}", failure.target, failure.message))
+            .unwrap_or_else(|| "модель не вернула ни одного обзора".to_string());
+        return fail_without_report(&store, job_id, &detail);
     }
     if is_cancelled(&cancellation) {
         return Ok(JobStatus::Cancelled);
@@ -578,6 +696,26 @@ where
     } else {
         JobStatus::Partial
     })
+}
+
+/// Ends a job whose model review did not produce usable content.
+///
+/// The user is told what failed through the job error and events, and no report file is written,
+/// because an unreviewed table looks like a finished report while carrying no verified claims.
+fn fail_without_report(store: &SqliteJobStore, job_id: i64, reason: &str) -> Result<JobStatus> {
+    let message =
+        format!("не удалось получить модельный обзор статей — отчёт не сформирован: {reason}");
+    store.append_event(
+        job_id,
+        JobEventKind::Warning,
+        Some(JobStage::Reviewing),
+        &message,
+        None,
+        None,
+    )?;
+    // Returning an error (instead of Ok(Failed)) makes the worker persist the message in the
+    // job's `error` field, which is what API clients and the CLI show to the user.
+    Err(JobError::Pipeline(message))
 }
 
 /// Persists the Markdown/HTML/PDF report trio; a compiler failure is recorded as

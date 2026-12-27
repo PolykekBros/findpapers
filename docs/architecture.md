@@ -36,8 +36,10 @@ preserves each result or error separately. Its ranked search merges
 successful provider pages,
 deduplicates records, and reports provider failures. Parsing extracts
 text and heuristically identifies common headings and numbered
-references. Research jobs compose planning, provider search, download,
-parsing, review, and citation verification. Job records and events are
+references. Research jobs compose planning, provider search, relevance
+screening, download, parsing, full-text review, synthesis, and citation
+verification, so the expensive stages run only for the papers closest to the
+request (`PAPERS_MAX_REVIEWED_PAPERS`, `PAPERS_MIN_RELEVANCE_PERCENT`). Job records and events are
 stored in SQLite; generated brief, result, parsed-text, and report
 artifacts are stored on the filesystem. `paper-review` exposes a
 backend interface and validation layer; `paper-agent` implements it

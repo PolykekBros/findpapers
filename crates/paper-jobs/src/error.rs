@@ -32,6 +32,9 @@ pub enum JobError {
     #[error("job worker failed: {0}")]
     Worker(String),
 
+    #[error("{0}")]
+    Pipeline(String),
+
     #[error("system clock error: {0}")]
     Clock(String),
 }

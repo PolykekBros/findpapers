@@ -142,9 +142,15 @@ I/O and is injected into `paper-jobs` through a `PdfCompiler` value.
 Own the reusable application pipeline and long-running job lifecycle:
 
 ```text
-prompt -> research brief -> search -> deduplicate -> rank
+prompt -> research brief -> search -> deduplicate -> rank -> screen
        -> download -> parse -> review -> verify -> synthesize -> report
 ```
+
+`screen` asks the backend for one relevance verdict per ranked candidate and
+keeps at most `PipelineConfig::max_reviewed` of them, so download, parse, and
+review run only for the papers worth reading. A report always reflects model
+reviews: when none survive, the job fails with a message instead of writing a
+metadata-only `review-report.*`.
 
 It assembles finder, provider, parsing, and review components and
 exposes status, cancellation, progress events, and artifacts without

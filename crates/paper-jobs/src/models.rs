@@ -48,6 +48,8 @@ impl JobStatus {
 pub enum JobStage {
     Planning,
     Searching,
+    /// Picks the most relevant candidates before any PDF is downloaded.
+    Screening,
     Downloading,
     Parsing,
     Reviewing,
@@ -60,6 +62,7 @@ impl JobStage {
         match self {
             Self::Planning => "planning",
             Self::Searching => "searching",
+            Self::Screening => "screening",
             Self::Downloading => "downloading",
             Self::Parsing => "parsing",
             Self::Reviewing => "reviewing",
@@ -72,6 +75,7 @@ impl JobStage {
         match value {
             "planning" => Some(Self::Planning),
             "searching" => Some(Self::Searching),
+            "screening" => Some(Self::Screening),
             "downloading" => Some(Self::Downloading),
             "parsing" => Some(Self::Parsing),
             "reviewing" => Some(Self::Reviewing),

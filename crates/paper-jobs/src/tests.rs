@@ -1,8 +1,10 @@
-use crate::{FilesystemArtifactStore, JobStage, JobStatus, ResearchJobService, SqliteJobStore};
+use crate::{
+    FilesystemArtifactStore, JobStatus, PipelineConfig, ResearchJobService, SqliteJobStore,
+};
 use paper_finder::{PaperFinder, PaperSearcher, SearchFuture, SearchQuery, SearchResults};
 use paper_models::{
     Evidence, EvidenceClaim, LiteratureSynthesis, Paper, PaperLink, PaperLinkRel, PaperReview,
-    ResearchBrief, SearchTask,
+    RelevanceAssessment, ResearchBrief, SearchTask, StudyType,
 };
 use paper_parsing::{PaperDownloader, PaperParser, ParsedPaper, PdfFetchFuture};
 use paper_report::PdfCompiler;
@@ -133,6 +135,7 @@ fn backend() -> MockAgentBackend {
     MockAgentBackend::new(
         brief(),
         LiteratureSynthesis {
+            overview: "Одна фикстурная работа, обобщать нечего.".to_string(),
             themes: Vec::new(),
             agreements: Vec::new(),
             disagreements: Vec::new(),
@@ -145,12 +148,24 @@ fn backend() -> MockAgentBackend {
         paper_id: "fixture-paper".to_string(),
         summary: EvidenceClaim {
             statement: "The fixture paper contains the extracted text".to_string(),
-            evidence: vec![evidence],
+            evidence: vec![evidence.clone()],
             confidence_percent: 100,
             uncertainty: None,
         },
+        study_type: StudyType::Experimental,
+        conditions: vec![EvidenceClaim {
+            statement: "Измерения при комнатной температуре.".to_string(),
+            evidence: vec![evidence.clone()],
+            confidence_percent: 90,
+            uncertainty: None,
+        }],
         methods: Vec::new(),
-        findings: Vec::new(),
+        findings: vec![EvidenceClaim {
+            statement: "Признак воспроизводится на всех образцах.".to_string(),
+            evidence: vec![evidence.clone()],
+            confidence_percent: 85,
+            uncertainty: None,
+        }],
         limitations: Vec::new(),
         uncertainties: Vec::new(),
     })
@@ -229,6 +244,17 @@ async fn completes_pipeline_and_persists_report_artifacts() {
     assert!(markdown.contains("Fixture paper on the topic"));
     assert!(markdown.contains("A. Author"));
     assert!(markdown.contains("2025"));
+    // The reviewed columns carry the structured review content, not raw text.
+    assert!(markdown.contains("Экспериментальная работа"));
+    assert!(markdown.contains("Измерения при комнатной температуре."));
+    assert!(markdown.contains("Признак воспроизводится на всех образцах."));
+    assert!(markdown.contains("## Общий обзор"));
+    assert!(
+        record
+            .artifacts
+            .iter()
+            .any(|artifact| artifact.name == "relevance-screening.json")
+    );
 
     let html = record
         .artifacts
@@ -254,8 +280,8 @@ async fn completes_pipeline_and_persists_report_artifacts() {
 }
 
 #[tokio::test]
-async fn review_failure_still_produces_a_metadata_only_report() {
-    let root = artifact_root("report-fallback");
+async fn review_failure_fails_the_job_without_writing_a_report() {
+    let root = artifact_root("review-failure");
     let artifacts = Arc::new(FilesystemArtifactStore::new(&root));
     let finder = PaperFinder::new(vec![Box::new(FixedSearcher {
         results: SearchResults {
@@ -275,6 +301,7 @@ async fn review_failure_still_produces_a_metadata_only_report() {
         MockAgentBackend::new(
             brief(),
             LiteratureSynthesis {
+                overview: String::new(),
                 themes: Vec::new(),
                 agreements: Vec::new(),
                 disagreements: Vec::new(),
@@ -290,33 +317,151 @@ async fn review_failure_still_produces_a_metadata_only_report() {
 
     let id = jobs.submit("Review fixture topic").await.unwrap();
     let record = jobs.wait(id).await.unwrap();
-    assert_eq!(record.status, JobStatus::Partial);
+    assert_eq!(record.status, JobStatus::Failed);
+    // The user is told what failed, in the field clients display.
+    let error = record.error.expect("failed job must carry a message");
+    assert!(
+        error.contains("отчёт не сформирован"),
+        "unexpected error: {error}"
+    );
     assert!(
         record
-            .failures
+            .events
             .iter()
-            .any(|failure| failure.stage == Some(JobStage::Reviewing))
+            .any(|event| event.message.contains("отчёт не сформирован"))
     );
+    // The gathered material is kept, but no report file is produced.
     assert!(
-        !record
-            .failures
-            .iter()
-            .any(|failure| failure.stage == Some(JobStage::Reporting))
-    );
-    assert!(
-        !record
+        record
             .artifacts
             .iter()
-            .any(|artifact| artifact.name == "review-report.json")
+            .any(|artifact| artifact.name == "search-results.json")
     );
-    let markdown = record
+    for name in [
+        "review-report.md",
+        "review-report.html",
+        "review-report.pdf",
+    ] {
+        assert!(
+            !record
+                .artifacts
+                .iter()
+                .any(|artifact| artifact.name == name),
+            "unexpected artifact {name}"
+        );
+    }
+
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn screening_caps_the_reviewed_papers_at_the_configured_limit() {
+    let root = artifact_root("top-n");
+    let artifacts = Arc::new(FilesystemArtifactStore::new(&root));
+    let candidates: Vec<Paper> = (0..5)
+        .map(|index| Paper {
+            id: format!("fixture-paper-{index}"),
+            title: format!("Fixture paper {index}"),
+            authors: vec!["A. Author".to_string()],
+            summary: "A fixture summary".to_string(),
+            published: "2025-01-01".to_string(),
+            doi: None,
+            links: Vec::new(),
+        })
+        .collect();
+    // The mock review is registered only for the papers the pipeline should keep.
+    let mut agent = MockAgentBackend::new(
+        brief(),
+        LiteratureSynthesis {
+            overview: String::new(),
+            themes: Vec::new(),
+            agreements: Vec::new(),
+            disagreements: Vec::new(),
+            coverage_gaps: Vec::new(),
+            uncertainties: Vec::new(),
+        },
+        Vec::new(),
+    );
+    for candidate in &candidates {
+        agent = agent.with_review(PaperReview {
+            paper_id: candidate.id.clone(),
+            summary: EvidenceClaim {
+                statement: "Обзор фикстурной работы.".to_string(),
+                evidence: Vec::new(),
+                confidence_percent: 80,
+                uncertainty: None,
+            },
+            study_type: StudyType::Experimental,
+            conditions: Vec::new(),
+            methods: Vec::new(),
+            findings: Vec::new(),
+            limitations: Vec::new(),
+            uncertainties: Vec::new(),
+        });
+    }
+    // Only the two weakest-ranked candidates are relevant enough to survive screening.
+    agent = agent.with_relevance(
+        candidates
+            .iter()
+            .enumerate()
+            .map(|(index, candidate)| RelevanceAssessment {
+                paper_id: candidate.id.clone(),
+                relevance_percent: if index >= 3 { 90 } else { 10 },
+                reason: "релевантно фикстуре".to_string(),
+            })
+            .collect(),
+    );
+    let finder = PaperFinder::new(vec![Box::new(FixedSearcher {
+        results: SearchResults {
+            papers: candidates.clone(),
+            total_results: candidates.len(),
+            start: 0,
+            items_per_page: candidates.len(),
+        },
+        failure: false,
+    })]);
+    let store = store();
+    let jobs = ResearchJobService::with_pipeline_config(
+        finder,
+        FixedDownloader,
+        FixedParser,
+        agent,
+        Arc::clone(&store),
+        Arc::clone(&artifacts),
+        PdfCompiler::disabled(),
+        PipelineConfig {
+            max_reviewed: 2,
+            min_relevance_percent: 50,
+        },
+    );
+
+    let id = jobs.submit("Review fixture topic").await.unwrap();
+    let record = jobs.wait(id).await.unwrap();
+    assert_eq!(record.status, JobStatus::Completed, "{:?}", record.error);
+
+    let screening = record
         .artifacts
         .iter()
-        .find(|artifact| artifact.name == "review-report.md")
+        .find(|artifact| artifact.name == "relevance-screening.json")
         .unwrap();
-    let markdown = String::from_utf8(artifacts.read(markdown).await.unwrap()).unwrap();
-    assert!(markdown.contains("Fixture paper on the topic"));
-    assert!(markdown.contains("https://example.test/fixture.pdf"));
+    let selected: Vec<RelevanceAssessment> =
+        serde_json::from_slice(&artifacts.read(screening).await.unwrap()).unwrap();
+    assert_eq!(
+        selected
+            .iter()
+            .map(|assessment| assessment.paper_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["fixture-paper-3", "fixture-paper-4"]
+    );
+    // The three rejected candidates were never downloaded or parsed.
+    assert_eq!(
+        record
+            .artifacts
+            .iter()
+            .filter(|artifact| artifact.name.starts_with("paper-"))
+            .count(),
+        2
+    );
 
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
