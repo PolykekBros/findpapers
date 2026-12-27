@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Live arXiv responses put a third `<link title="doi">` after `<summary>` and
+  `<category>`, so the repeated `link` elements arrive in two non-contiguous
+  groups. serde-xml-rs treats the second group as a duplicate field; the parser
+  must collect all three links.
+-->
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/repro</id>
+  <title>arXiv Query: search_query=all:repro&amp;id_list=&amp;start=0&amp;max_results=1</title>
+  <updated>2024-01-01T00:00:00Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=all:repro&amp;start=0&amp;max_results=1&amp;id_list=" type="application/atom+xml"/>
+  <opensearch:itemsPerPage>1</opensearch:itemsPerPage>
+  <opensearch:totalResults>42</opensearch:totalResults>
+  <opensearch:startIndex>0</opensearch:startIndex>
+  <entry>
+    <id>http://arxiv.org/abs/2401.00002v1</id>
+    <title>Interleaved links paper</title>
+    <updated>2024-01-02T00:00:00Z</updated>
+    <link href="https://arxiv.org/abs/2401.00002v1" rel="alternate" type="text/html"/>
+    <link href="https://arxiv.org/pdf/2401.00002v1" rel="related" type="application/pdf" title="pdf"/>
+    <summary>Abstract with a doi link that appears after the other elements.</summary>
+    <category term="cs.LG" scheme="http://arxiv.org/schemas/atom"/>
+    <category term="cs.AI" scheme="http://arxiv.org/schemas/atom"/>
+    <published>2024-01-02T00:00:00Z</published>
+    <arxiv:comment>Two pages</arxiv:comment>
+    <arxiv:primary_category term="cs.LG"/>
+    <author>
+      <name>A. Author</name>
+    </author>
+    <author>
+      <name>B. Author</name>
+    </author>
+    <arxiv:doi>10.1016/j.example.2024.100002</arxiv:doi>
+    <link rel="related" href="https://doi.org/10.1016/j.example.2024.100002" title="doi"/>
+  </entry>
+</feed>

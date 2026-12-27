@@ -42,7 +42,8 @@ struct Entry {
     authors: Vec<Author>,
     #[serde(rename = "link", default)]
     links: Vec<Link>,
-    #[serde(rename = "arxiv:doi", default)]
+    // quick-xml matches elements by local name, so `arxiv:doi` maps to `doi`.
+    #[serde(rename = "doi", default)]
     doi: Option<String>,
 }
 
@@ -50,11 +51,11 @@ struct Entry {
 struct Feed {
     #[serde(rename = "entry", default)]
     entries: Vec<Entry>,
-    #[serde(rename = "opensearch:totalResults", default)]
+    #[serde(rename = "totalResults", default)]
     total_results: usize,
-    #[serde(rename = "opensearch:startIndex", default)]
+    #[serde(rename = "startIndex", default)]
     start_index: usize,
-    #[serde(rename = "opensearch:itemsPerPage", default)]
+    #[serde(rename = "itemsPerPage", default)]
     items_per_page: usize,
 }
 
@@ -125,8 +126,12 @@ impl<R: Requester> ArxivClient<R> {
         }
 
         let body = self.requester.get(&url).await?;
+        // quick-xml (with `overlapped-lists`) is used instead of serde-xml-rs
+        // because arXiv entries repeat `<link>` elements in non-contiguous
+        // groups (abstract, pdf, then a later doi `<link>`), which serde-xml-rs
+        // reports as "duplicate field `link`".
         let feed: Feed =
-            serde_xml_rs::from_str(&body).map_err(|error| Error::Parse(error.to_string()))?;
+            quick_xml::de::from_str(&body).map_err(|error| Error::Parse(error.to_string()))?;
         Ok(SearchResults {
             total_results: feed.total_results,
             start: feed.start_index,
