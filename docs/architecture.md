@@ -12,8 +12,8 @@ The repository is a Cargo workspace with nine crates:
 - `paper-finder` — search coordination, DOI/ID/title-year
   deduplication, deterministic ranking, date filtering, shared errors,
   and mock searcher.
-- `paper-providers` — arXiv, Crossref, Semantic Scholar, and OpenAlex
-  clients, rate-limited HTTP requester, and provider fixtures/tests.
+- `paper-providers` — arXiv, bioRxiv, Crossref, Semantic Scholar, and
+  OpenAlex clients, rate-limited HTTP requester, and provider fixtures/tests.
 - `paper-parsing` — PDF downloading, text extraction, heuristic
   sections, and numbered reference extraction.
 - `paper-review` — typed agent-backend contract and validated

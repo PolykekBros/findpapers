@@ -14,8 +14,8 @@ tests are opt-in and must never be required by the normal test suite.
   tests.
 - arXiv Atom and provider JSON responses live under
   `crates/paper-providers/tests/fixtures/`.
-- Semantic Scholar and OpenAlex mapping/pagination tests use fixtures;
-  rate-limit spacing is tested with concurrent mocked requests.
+- bioRxiv, Semantic Scholar, and OpenAlex mapping/pagination tests use
+  fixtures; rate-limit spacing is tested with concurrent mocked requests.
 - `paper-review::testing::MockAgentBackend` returns typed fixtures;
   service tests verify plans, evidence grounding, and complete
   citation checks without model credentials.

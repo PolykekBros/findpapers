@@ -2,7 +2,9 @@ use paper_agent::{OpenAiAgentBackend, OpenAiConfig};
 use paper_finder::{PaperFinder, PaperSearcher};
 use paper_jobs::{FilesystemArtifactStore, ResearchJobService, SqliteJobStore};
 use paper_parsing::{PdfDownloader, PdfParser};
-use paper_providers::{ArxivClient, CrossrefClient, OpenAlexClient, SemanticScholarClient};
+use paper_providers::{
+    ArxivClient, BioRxivClient, CrossrefClient, OpenAlexClient, SemanticScholarClient,
+};
 use paper_server::{ServerConfig, serve};
 use std::{env, error::Error, io::ErrorKind, net::SocketAddr, path::PathBuf, sync::Arc};
 use tokio::net::TcpListener;
@@ -29,6 +31,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Box::new(CrossrefClient::new()),
         Box::new(SemanticScholarClient::new()),
         Box::new(OpenAlexClient::new()),
+        Box::new(BioRxivClient::new()),
     ];
     let finder = PaperFinder::new(providers);
     let jobs = Arc::new(ResearchJobService::new(

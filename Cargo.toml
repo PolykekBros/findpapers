@@ -19,6 +19,7 @@ edition = "2024"
 
 [workspace.dependencies]
 axum = "0.8.4"
+chrono = "0.4.41"
 dotenvy = "0.15.7"
 futures-util = "0.3.31"
 pdf-extract = "0.12.1"

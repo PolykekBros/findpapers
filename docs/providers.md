@@ -15,13 +15,14 @@ The `paper-providers` crate currently includes:
   open-access PDF links.
 - **OpenAlex** — works search, DOI and author metadata, reconstructed
   abstracts, and open-access locations.
+- **bioRxiv** — preprint metadata, DOI links, and PDF links.
 
 All clients map provider responses to `paper-models` and implement
 `paper-finder::PaperSearcher`. They accept an injected `Requester`.
 Production clients use provider-specific minimum request intervals
-(arXiv 3s, Crossref 1s, Semantic Scholar 3s, OpenAlex 100ms) through
-`RateLimitedRequester`; callers supplying a custom requester can wrap it
-with their own interval. Fixture tests use a mock requester. PDF link
+(arXiv 3s, bioRxiv 1s, Crossref 1s, Semantic Scholar 3s, OpenAlex 100ms)
+through `RateLimitedRequester`; callers supplying a custom requester can
+wrap it with their own interval. Fixture tests use a mock requester. PDF link
 selection and downloading are provider-independent and live in
 `paper-parsing`.
 
@@ -36,6 +37,15 @@ sort and returns an explicit error if requested. Semantic Scholar's
 public search endpoint is used without a key; clients needing
 authenticated quotas should provide a requester that adds their
 credentials.
+
+bioRxiv's public API lists records by date and cursor rather than
+providing free-text search. The provider searches the most recent 90
+days by default, or starts at `published_since` when supplied. It scans
+at most three 30-record pages, newest first, and matches query terms
+locally against titles and abstracts. Consequently its result count and
+coverage are bounded to the pages scanned, not a count of all matches
+in the full bioRxiv corpus. It uses explicit date ranges because the
+documented `Nd` interval form is not currently accepted by the API.
 
 ## Provider Crate Boundaries
 
@@ -62,5 +72,5 @@ Provider modules should:
 6. Document credentials, quotas, attribution, and supported query
    features.
 
-PubMed remains a planned candidate. Build and test each provider
-independently before wiring it into a research job configuration.
+PubMed and medRxiv remain planned candidates. Build and test each
+provider independently before wiring it into a research job configuration.

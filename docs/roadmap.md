@@ -74,5 +74,5 @@ and dependency direction.
 
 - Persistent caching and job recovery.
 - Retry policies, provider quotas, and cost tracking.
-- Additional providers and document formats.
+- Additional providers (including medRxiv) and document formats.
 - Human approval steps and a web/chat client.

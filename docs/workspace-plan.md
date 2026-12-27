@@ -13,7 +13,7 @@ such as CLI and HTTP/WebSocket APIs remain separate applications.
 crates/
   paper-models/       Shared provider-independent domain types
   paper-finder/       Search coordination, deduplication, and ranking
-  paper-providers/    arXiv, Crossref, Semantic Scholar, OpenAlex, and others
+  paper-providers/    arXiv, bioRxiv, Crossref, Semantic Scholar, OpenAlex, and others
   paper-parsing/      Downloading and parsing paper documents
   paper-review/       LLM-backed planning, review, and synthesis
   paper-agent/        OpenAI-compatible live model backend
@@ -39,8 +39,8 @@ so one provider failure does not discard other outcomes. Its ranked search
 merges successful provider pages, deduplicates records, ranks
 deterministically, applies optional publication-date cutoffs, and
 includes provider failures in its result.
-arXiv, Crossref, Semantic Scholar, and OpenAlex fixture tests live in
-the provider crate. The CLI remains the default member, preserving
+arXiv, bioRxiv, Crossref, Semantic Scholar, and OpenAlex fixture tests
+live in the provider crate. The CLI remains the default member, preserving
 `cargo run` from the workspace root; it provides arXiv search/download
 and remote research-job commands. `paper-review` defines a typed
 `AgentBackend` and validates structured plans, evidence-backed paper
@@ -92,8 +92,8 @@ not construct or depend on specific API clients.
 
 Own academic API implementations. Each provider translates its native
 request and response formats to `paper-models` types. Implementations
-are arXiv, Crossref, Semantic Scholar, and OpenAlex; PubMed remains a
-planned addition.
+are arXiv, bioRxiv, Crossref, Semantic Scholar, and OpenAlex; PubMed
+and medRxiv remain planned additions.
 
 This crate implements the search contract from `paper-finder` and
 depends on `paper-models`. Provider-specific response structures stay

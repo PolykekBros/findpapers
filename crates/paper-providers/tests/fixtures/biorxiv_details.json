@@ -1,0 +1,39 @@
+{
+  "messages": [
+    {
+      "status": "ok",
+      "category": "all",
+      "interval": "2025-03-01:2025-03-31",
+      "cursor": 0,
+      "count": 3,
+      "count_new_papers": "3",
+      "total": "3"
+    }
+  ],
+  "collection": [
+    {
+      "doi": "10.1101/2025.03.14.123456",
+      "title": "Neural activity during sleep",
+      "authors": "Smith, J.; Doe, A.",
+      "date": "2025-03-15",
+      "abstract": "We measure neural activity during sleep.",
+      "jatsxml": "https://www.biorxiv.org/content/early/2025/03/15/2025.03.14.123456.source.xml"
+    },
+    {
+      "doi": "10.1101/2025.03.13.654321",
+      "title": "A study of cortical networks",
+      "authors": "Lee, K.",
+      "date": "2025-03-14",
+      "abstract": "Neural networks are examined.",
+      "jatsxml": "https://www.biorxiv.org/content/early/2025/03/14/2025.03.13.654321.source.xml"
+    },
+    {
+      "doi": "10.1101/2025.03.12.111111",
+      "title": "Plant growth in changing climates",
+      "authors": "Garcia, M.",
+      "date": "2025-03-13",
+      "abstract": "This paper studies plant growth.",
+      "jatsxml": "https://www.biorxiv.org/content/early/2025/03/13/2025.03.12.111111.source.xml"
+    }
+  ]
+}
