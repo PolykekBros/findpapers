@@ -1,4 +1,4 @@
-use crate::{RateLimitedRequester, Requester, ReqwestRequester};
+use crate::{RateLimitedRequester, RequestConfig, Requester, ReqwestRequester, default_requester};
 use paper_finder::{
     Error, Paper, PaperLink, PaperLinkRel, PaperSearcher, Result, SearchFuture, SearchQuery,
     SearchResults, SortBy, SortOrder,
@@ -8,6 +8,7 @@ use std::time::Duration;
 use url::Url;
 
 const API_URL: &str = "https://api.crossref.org/works";
+/// Minimum spacing between requests to this provider.
 const MINIMUM_REQUEST_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Deserialize)]
@@ -82,8 +83,14 @@ impl Default for CrossrefClient<RateLimitedRequester<ReqwestRequester>> {
 
 impl CrossrefClient<RateLimitedRequester<ReqwestRequester>> {
     pub fn new() -> Self {
+        Self::new_with_config(&RequestConfig::from_env())
+    }
+
+    /// Builds a client whose requests honour `config` (retries, timeouts, and the
+    /// cooldown that follows a `429`).
+    pub fn new_with_config(config: &RequestConfig) -> Self {
         Self {
-            requester: RateLimitedRequester::new(ReqwestRequester::new(), MINIMUM_REQUEST_INTERVAL),
+            requester: default_requester(MINIMUM_REQUEST_INTERVAL, config),
             base_url: Url::parse(API_URL).expect("built-in Crossref URL is valid"),
         }
     }

@@ -28,6 +28,26 @@ hosts; HTTP is allowed for loopback and private IP addresses such as
 - `PAPERS_BIND` (defaults to `127.0.0.1:8080`)
 - `PAPERS_DATA_DIR` (defaults to `./data`)
 
+### Provider throttling and retries
+
+Every provider request already retries transient failures (408, 425, 429,
+500, 502, 503, 504, 509) with exponential backoff, and a `429` that keeps
+failing parks that provider for a cooldown before the next request is
+attempted. A numeric `Retry-After` header overrides the backoff and can
+extend the cooldown. These settings have safe built-in defaults, so you do
+not need to configure them; set any of them only to tune behaviour:
+
+- `PAPERS_HTTP_TIMEOUT_SECONDS` (default `30`) — per-request HTTP timeout
+- `PAPERS_HTTP_MAX_RETRIES` (default `3`) — retries after the first attempt
+- `PAPERS_INITIAL_BACKOFF_MS` (default `1000`) — first backoff, doubled each retry
+- `PAPERS_MAX_RETRY_DELAY_SECONDS` (default `30`) — cap on any single retry wait
+- `PAPERS_COOLDOWN_SECONDS` (default `60`) — minimum park time after a `429`
+- `PAPERS_MAX_COOLDOWN_SECONDS` (default `300`) — cap on a `Retry-After`-driven park
+- `PAPERS_PDF_TIMEOUT_SECONDS` (default `120`) — per-PDF download timeout
+
+Unset or unparsable values fall back to the defaults, so a typo can never
+disable the protections.
+
 The `.env` file is optional if these values are already in the process
 environment. It is ignored by Git; do not commit credentials.
 

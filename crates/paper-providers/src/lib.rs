@@ -10,6 +10,10 @@ pub use arxiv::ArxivClient;
 pub use biorxiv::BioRxivClient;
 pub use crossref::CrossrefClient;
 pub use openalex::OpenAlexClient;
-pub use requester::{RateLimitedRequester, RequestFuture, Requester, ReqwestRequester};
+pub use requester::{
+    DEFAULT_COOLDOWN, DEFAULT_INITIAL_BACKOFF, DEFAULT_MAX_COOLDOWN, DEFAULT_MAX_RETRIES,
+    DEFAULT_MAX_RETRY_DELAY, DEFAULT_TIMEOUT, RateLimitedRequester, RequestConfig, RequestFuture,
+    Requester, ReqwestRequester, ThrottleSignal, default_requester,
+};
 pub use semantic_scholar::SemanticScholarClient;
 pub use testing::MockRequester;

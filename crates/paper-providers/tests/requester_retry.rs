@@ -4,7 +4,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::get,
 };
-use paper_providers::{ReqwestRequester, Requester};
+use paper_providers::{Requester, ReqwestRequester};
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
 use url::Url;
@@ -18,9 +18,7 @@ struct ServerState {
 }
 
 fn router(state: ServerState) -> Router {
-    Router::new()
-        .route("/", get(respond))
-        .with_state(state)
+    Router::new().route("/", get(respond)).with_state(state)
 }
 
 async fn respond(State(state): State<ServerState>) -> (StatusCode, HeaderMap) {
@@ -83,7 +81,10 @@ async fn honors_retry_after_hint_before_retrying() {
     assert_eq!(*hits.lock().unwrap(), 2);
     // The hint asks for one second; backoff-1s would also pass, so assert the
     // retry did not happen instantly.
-    assert!(elapsed >= std::time::Duration::from_millis(900), "{elapsed:?}");
+    assert!(
+        elapsed >= std::time::Duration::from_millis(900),
+        "{elapsed:?}"
+    );
 }
 
 #[tokio::test]
@@ -138,4 +139,89 @@ async fn zero_max_retries_restores_single_attempt_behavior() {
 
     assert!(matches!(error, paper_finder::Error::Api(_)), "{error}");
     assert_eq!(*hits.lock().unwrap(), 1);
+}
+
+/// Short, explicit timings so the cooldown assertions stay fast.
+fn fast_config() -> paper_providers::RequestConfig {
+    paper_providers::RequestConfig {
+        timeout: std::time::Duration::from_secs(5),
+        max_retries: 1,
+        initial_backoff: std::time::Duration::from_millis(1),
+        max_retry_delay: std::time::Duration::from_millis(10),
+        cooldown: std::time::Duration::from_millis(300),
+        max_cooldown: std::time::Duration::from_secs(1),
+    }
+}
+
+#[tokio::test]
+async fn terminal_429_parks_the_provider_for_the_cooldown() {
+    let hits = Arc::new(Mutex::new(0usize));
+    let state = ServerState {
+        hits: Arc::clone(&hits),
+        statuses: vec![429],
+        retry_after: None,
+    };
+    let url = spawn(state).await;
+    let requester =
+        paper_providers::default_requester(std::time::Duration::from_millis(1), &fast_config());
+
+    requester.get(&url).await.unwrap_err();
+    let first_hits = *hits.lock().unwrap();
+    assert_eq!(first_hits, 2, "initial attempt plus one retry");
+
+    let started = std::time::Instant::now();
+    requester.get(&url).await.unwrap_err();
+    let elapsed = started.elapsed();
+
+    assert!(
+        elapsed >= std::time::Duration::from_millis(250),
+        "the provider should stay parked after a 429, waited {elapsed:?}"
+    );
+    assert_eq!(*hits.lock().unwrap(), first_hits + 2);
+}
+
+#[tokio::test]
+async fn a_longer_retry_after_hint_extends_the_cooldown() {
+    let hits = Arc::new(Mutex::new(0usize));
+    let state = ServerState {
+        hits: Arc::clone(&hits),
+        statuses: vec![429],
+        retry_after: Some("1"),
+    };
+    let url = spawn(state).await;
+    let requester =
+        paper_providers::default_requester(std::time::Duration::from_millis(1), &fast_config());
+
+    requester.get(&url).await.unwrap_err();
+    let hits_after_first = *hits.lock().unwrap();
+
+    let started = std::time::Instant::now();
+    requester.get(&url).await.unwrap_err();
+
+    assert!(
+        started.elapsed() >= std::time::Duration::from_millis(900),
+        "Retry-After: 1 should outlast the 300ms cooldown floor, waited {:?}",
+        started.elapsed()
+    );
+    assert_eq!(*hits.lock().unwrap(), hits_after_first + 2);
+}
+
+#[tokio::test]
+async fn a_recovered_provider_is_not_parked() {
+    let hits = Arc::new(Mutex::new(0usize));
+    let state = ServerState {
+        hits: Arc::clone(&hits),
+        statuses: vec![429, 200],
+        retry_after: None,
+    };
+    let url = spawn(state).await;
+    let requester =
+        paper_providers::default_requester(std::time::Duration::from_millis(1), &fast_config());
+
+    requester.get(&url).await.unwrap();
+
+    // A retry that succeeds leaves the provider usable straight away.
+    let started = std::time::Instant::now();
+    requester.get(&url).await.unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_millis(250));
 }

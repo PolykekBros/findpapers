@@ -1,4 +1,4 @@
-use crate::{RateLimitedRequester, Requester, ReqwestRequester};
+use crate::{RateLimitedRequester, RequestConfig, Requester, ReqwestRequester, default_requester};
 use paper_finder::{
     Error, Paper, PaperLink, PaperLinkRel, PaperSearcher, Result, SearchFuture, SearchQuery,
     SearchResults, SortBy, SortOrder,
@@ -8,6 +8,7 @@ use std::{collections::HashMap, time::Duration};
 use url::Url;
 
 const API_URL: &str = "https://api.openalex.org/works";
+/// Minimum spacing between requests to this provider.
 const MINIMUM_REQUEST_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_PAGE_SIZE: usize = 100;
 const MAX_BASIC_PAGINATION: usize = 10_000;
@@ -80,8 +81,14 @@ impl Default for OpenAlexClient<RateLimitedRequester<ReqwestRequester>> {
 
 impl OpenAlexClient<RateLimitedRequester<ReqwestRequester>> {
     pub fn new() -> Self {
+        Self::new_with_config(&RequestConfig::from_env())
+    }
+
+    /// Builds a client whose requests honour `config` (retries, timeouts, and the
+    /// cooldown that follows a `429`).
+    pub fn new_with_config(config: &RequestConfig) -> Self {
         Self {
-            requester: RateLimitedRequester::new(ReqwestRequester::new(), MINIMUM_REQUEST_INTERVAL),
+            requester: default_requester(MINIMUM_REQUEST_INTERVAL, config),
             base_url: Url::parse(API_URL).expect("built-in OpenAlex URL is valid"),
         }
     }

@@ -1,8 +1,10 @@
 use crate::{Error, Result};
 use paper_models::{Paper, PaperLinkRel};
 use reqwest::Client;
+use std::env;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 use url::Url;
 
 pub type PdfFetchFuture<'a> = Pin<Box<dyn Future<Output = Result<Vec<u8>>> + Send + 'a>>;
@@ -26,15 +28,39 @@ impl Default for ReqwestPdfFetcher {
     }
 }
 
+/// Upper bound for one PDF download. Generous because publisher PDFs are much
+/// larger than an API response; override with `PAPERS_PDF_TIMEOUT_SECONDS`.
+pub const DEFAULT_PDF_TIMEOUT: Duration = Duration::from_secs(120);
+
 impl ReqwestPdfFetcher {
     pub fn new() -> Self {
-        Self {
-            client: Client::new(),
-        }
+        Self::with_timeout(pdf_timeout_from_env())
+    }
+
+    pub fn with_timeout(timeout: Duration) -> Self {
+        let client = Client::builder()
+            .timeout(timeout)
+            .build()
+            .unwrap_or_default();
+        Self { client }
     }
 
     pub fn with_client(client: Client) -> Self {
         Self { client }
+    }
+}
+
+fn pdf_timeout_from_env() -> Duration {
+    match env::var("PAPERS_PDF_TIMEOUT_SECONDS") {
+        Ok(value) => value
+            .trim()
+            .parse::<u64>()
+            .map(Duration::from_secs)
+            .unwrap_or_else(|_| {
+                eprintln!("ignoring invalid PAPERS_PDF_TIMEOUT_SECONDS={value:?}, using the built-in default");
+                DEFAULT_PDF_TIMEOUT
+            }),
+        Err(_) => DEFAULT_PDF_TIMEOUT,
     }
 }
 

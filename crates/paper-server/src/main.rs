@@ -3,7 +3,8 @@ use paper_finder::{PaperFinder, PaperSearcher};
 use paper_jobs::{FilesystemArtifactStore, ResearchJobService, SqliteJobStore};
 use paper_parsing::{PdfDownloader, PdfParser};
 use paper_providers::{
-    ArxivClient, BioRxivClient, CrossrefClient, OpenAlexClient, SemanticScholarClient,
+    ArxivClient, BioRxivClient, CrossrefClient, OpenAlexClient, RequestConfig,
+    SemanticScholarClient,
 };
 use paper_server::{ServerConfig, serve};
 use std::{env, error::Error, io::ErrorKind, net::SocketAddr, path::PathBuf, sync::Arc};
@@ -26,12 +27,24 @@ async fn main() -> Result<(), Box<dyn Error>> {
     std::fs::create_dir_all(&data_directory)?;
 
     let backend = OpenAiAgentBackend::new(OpenAiConfig::from_env()?)?;
+    // One shared retry/timeout/cooldown policy for every provider, resolved from
+    // the environment with built-in defaults when a variable is unset.
+    let request_config = RequestConfig::from_env();
+    eprintln!(
+        "provider HTTP policy: timeout={}s, retries={}, backoff={}ms..{}s, cooldown={}s..{}s",
+        request_config.timeout.as_secs(),
+        request_config.max_retries,
+        request_config.initial_backoff.as_millis(),
+        request_config.max_retry_delay.as_secs(),
+        request_config.cooldown.as_secs(),
+        request_config.max_cooldown.as_secs(),
+    );
     let providers: Vec<Box<dyn PaperSearcher>> = vec![
-        Box::new(ArxivClient::new()),
-        Box::new(CrossrefClient::new()),
-        Box::new(SemanticScholarClient::new()),
-        Box::new(OpenAlexClient::new()),
-        Box::new(BioRxivClient::new()),
+        Box::new(ArxivClient::new_with_config(&request_config)),
+        Box::new(CrossrefClient::new_with_config(&request_config)),
+        Box::new(SemanticScholarClient::new_with_config(&request_config)),
+        Box::new(OpenAlexClient::new_with_config(&request_config)),
+        Box::new(BioRxivClient::new_with_config(&request_config)),
     ];
     let finder = PaperFinder::new(providers);
     let jobs = Arc::new(ResearchJobService::new(
