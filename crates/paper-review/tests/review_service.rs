@@ -139,15 +139,50 @@ async fn plans_and_reviews_with_validated_structured_outputs() {
 }
 
 #[tokio::test]
-async fn rejects_evidence_not_present_in_the_parsed_paper() {
+async fn repairs_evidence_not_present_in_the_parsed_paper() {
     let mut review = paper_review();
     review.summary.evidence[0].quote = "A quote not in the source".to_string();
+    review.findings.push(claim(
+        "Grounded finding.",
+        "paper-1",
+        "A graph method ranks candidate papers.",
+    ));
     let backend = backend().with_review(review);
     let service = PaperReviewService::new(backend);
 
-    let error = service.review_paper(&parsed_paper()).await.unwrap_err();
+    let repaired = service.review_paper(&parsed_paper()).await.unwrap();
 
-    assert!(matches!(error, ReviewError::InvalidOutput(_)));
+    // The ungrounded quote is dropped and the claim carries an explicit uncertainty.
+    assert!(repaired.summary.evidence.is_empty());
+    assert_eq!(
+        repaired.summary.uncertainty.as_deref(),
+        Some(paper_review::UNVERIFIED_NOTE)
+    );
+    // Grounded evidence survives untouched.
+    assert_eq!(repaired.findings.len(), 1);
+    assert_eq!(repaired.findings[0].evidence.len(), 1);
+}
+
+#[tokio::test]
+async fn keeps_other_papers_when_one_review_fails() {
+    let mut second = parsed_paper();
+    second.paper.id = "paper-2".to_string();
+    let service = PaperReviewService::new(backend());
+
+    let report = service
+        .review_literature(&brief(), &[parsed_paper(), second])
+        .await
+        .unwrap();
+
+    // paper-2 has no registered mock review; its failure is recorded, paper-1 survives.
+    assert_eq!(report.reviews.len(), 1);
+    assert_eq!(report.reviews[0].paper_id, "paper-1");
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|failure| failure.target == "paper-2")
+    );
 }
 
 #[tokio::test]
@@ -163,14 +198,21 @@ async fn rejects_unstructured_or_empty_research_plans() {
 }
 
 #[tokio::test]
-async fn rejects_citation_checks_that_do_not_cover_extracted_references() {
+async fn records_failures_when_citation_checks_miss_extracted_references() {
     let backend = backend().with_citations(Vec::new());
     let service = PaperReviewService::new(backend);
 
-    let error = service
+    let report = service
         .review_literature(&brief(), &[parsed_paper()])
         .await
-        .unwrap_err();
+        .unwrap();
 
-    assert!(matches!(error, ReviewError::InvalidOutput(_)));
+    assert!(report.citations.is_empty());
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|failure| failure.target == "citations"
+                && failure.message.contains("0 of 1 extracted references"))
+    );
 }

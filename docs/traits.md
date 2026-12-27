@@ -73,14 +73,22 @@ metadata definitions.
 for planning, paper review, synthesis, and citation matching. The
 backend returns `ResearchBrief`, `PaperReview`,
 `LiteratureSynthesis`, and `CitationVerification` values rather than
-unvalidated prose. `PaperReviewService` validates required fields,
-paper identities, confidence ranges, evidence quotes/sections, and
-reference coverage before returning results.
+unvalidated prose. `PaperReviewService` validates the research brief and
+input papers as hard requirements, then repairs each backend answer
+instead of discarding the whole review: it forces the correct paper
+identity, clamps confidence to 0-100, drops evidence quotes that do not
+appear verbatim in the parsed text (recording an explicit uncertainty),
+scopes citation matches to the supplied paper set, and downgrades
+unsupported matched/ambiguous statuses. Every repaired or skipped item is
+collected in `ReviewReport::failures` so the job can report a partial
+result rather than losing all reviews to one malformed answer.
 
-Evidence quotes must occur verbatim in the parsed paper text.
-Citation matching is scoped to the supplied paper set; an unmatched
-reference is not proof that the cited work does not exist. Claims
-without evidence must include an explicit uncertainty.
+Evidence quotes must occur verbatim in the parsed paper text; a claim
+whose only evidence could not be grounded keeps its statement but gains
+an uncertainty noting the quote was not found. Citation matching is
+scoped to the supplied paper set; an unmatched reference is not proof
+that the cited work does not exist. Claims without evidence carry an
+explicit uncertainty.
 
 The ranked finder sorts by a deterministic lexical score (query-term
 matches in title, then abstract, with a phrase boost) and stable tie

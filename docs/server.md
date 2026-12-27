@@ -25,6 +25,9 @@ hosts; HTTP is allowed for loopback and private IP addresses such as
 - `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` as equivalent
   settings; if both prefixes are configured, `OPENAI_*` takes precedence
 - `OPENAI_TIMEOUT_SECONDS` and `OPENAI_MAX_TOKENS`
+- `OPENAI_SCHEMA_RETRIES` (default 2, max 10) — extra model attempts when the reply does
+  not fit the expected JSON shape; each retry sends the rejected answer back with a note
+  about what was wrong
 - `PAPERS_BIND` (defaults to `127.0.0.1:8080`)
 - `PAPERS_DATA_DIR` (defaults to `./data`)
 
@@ -115,10 +118,16 @@ and then compiles the HTML into `review-report.pdf`. The table columns are
 `Ссылка`. DOI is preferred as the link, falling back to the provider PDF or
 abstract URL.
 
-If the agent backend fails during reviewing, the job still produces the report
-from bibliographic metadata alone (title, authors, year, links), so a run is
-never wasted. A PDF compiler failure is recorded as a `reporting` stage failure
-and the Markdown/HTML artifacts remain available.
+Individual backend problems no longer abort the whole review: malformed or
+ungrounded answers are repaired per paper, and each repair or skipped stage is
+recorded as a job failure (the job ends in `partial` instead of losing every
+review). If the reviewing stage fails outright, or no paper review survives, the
+job still produces the report from the parsed papers themselves: the
+`Эксперимент/модель` and `Результаты` columns are filled with short excerpts
+from the Methods/Experiments and Results/Conclusion sections (or the abstract),
+`условия` carries the year, DOI, and source provider, and each abstract becomes
+a per-paper note, so a run is never wasted. A PDF compiler failure is recorded
+as a `reporting` stage failure and the Markdown/HTML artifacts remain available.
 
 Compilation uses [WeasyPrint](https://weasyprint.readthedocs.io/) and is
 controlled by environment variables:

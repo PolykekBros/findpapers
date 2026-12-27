@@ -6,4 +6,4 @@ pub mod testing;
 
 pub use backend::{AgentBackend, AgentFuture};
 pub use error::{Result, ReviewError};
-pub use service::{PaperReviewService, ReviewReport};
+pub use service::{PaperReviewService, ReviewFailure, ReviewReport, UNVERIFIED_NOTE};

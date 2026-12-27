@@ -3,7 +3,9 @@ use paper_models::{
     PaperLink, PaperLinkRel, PaperReview, ResearchBrief,
 };
 use paper_parsing::{PaperSection, ParsedPaper, Reference};
-use paper_report::{COLUMNS, PdfCompiler, build_report, render_html, render_markdown};
+use paper_report::{
+    COLUMNS, PdfCompiler, build_metadata_report, build_report, render_html, render_markdown,
+};
 use paper_review::ReviewReport;
 
 fn claim(statement: &str, quote: &str, confidence: u8) -> EvidenceClaim {
@@ -103,6 +105,7 @@ fn report() -> ReviewReport {
             confidence_percent: 10,
             uncertainty: Some("Нет совпадений".to_string()),
         }],
+        failures: Vec::new(),
     }
 }
 
@@ -225,4 +228,70 @@ fn environment_lookup_controls_the_compiler() {
     });
     assert!(defaults.is_enabled());
     assert_eq!(defaults.program(), "weasyprint");
+}
+
+#[test]
+fn metadata_fallback_fills_content_columns_from_the_parsed_text() {
+    let view = build_metadata_report(&brief(), &[parsed_paper()], "2026-01-01T00:00:00Z".into());
+    let markdown = render_markdown(&view);
+
+    assert_eq!(view.rows.len(), 1);
+    let row = &view.rows[0];
+    // The Methods section is quoted into the experiment column instead of a dash.
+    assert!(row.experiment.contains("Methods: Grounded quote."));
+    // No Results section exists, so the abstract stands in.
+    assert!(row.results.contains("Abstract text"));
+    assert!(row.conditions.contains("год: 2024"));
+    assert!(row.conditions.contains("DOI: 10.1234/abcd"));
+    assert!(row.conditions.contains("источник: arxiv"));
+    // The reader is told the columns are unverified excerpts.
+    assert!(
+        view.uncertainties
+            .iter()
+            .any(|entry| entry.contains("без проверки моделью"))
+    );
+    // Abstracts become per-paper notes so the overall picture is still readable.
+    assert_eq!(view.notes.len(), 1);
+    assert_eq!(view.notes[0].summary, "Abstract text");
+    assert!(markdown.contains("Methods: Grounded quote."));
+}
+
+#[test]
+fn reviewed_reports_fall_back_to_heuristics_only_for_empty_columns() {
+    let mut partial = report();
+    partial.reviews[0].methods.clear();
+    partial.reviews[0].findings.clear();
+    let view = build_report(
+        &brief(),
+        &partial,
+        &[parsed_paper()],
+        "2026-01-01T00:00:00Z".into(),
+    );
+
+    // Both content columns come from the parsed sections, not from dashes.
+    assert!(view.rows[0].experiment.contains("Methods: Grounded quote."));
+    assert!(view.rows[0].results.contains("Abstract text"));
+    // The summary claim survives, so this is not treated as a full fallback.
+    assert_eq!(view.notes[0].summary, "Работа описывает графовую модель.");
+}
+
+#[test]
+fn heuristics_report_failures_and_keep_surviving_reviews() {
+    let mut partial = report();
+    partial.reviews.truncate(1);
+    partial.failures.push(paper_review::ReviewFailure {
+        target: "arxiv:9".to_string(),
+        message: "agent backend: invalid structured model output".to_string(),
+    });
+    let view = build_report(
+        &brief(),
+        &partial,
+        &[parsed_paper()],
+        "2026-01-01T00:00:00Z".into(),
+    );
+
+    assert_eq!(view.rows.len(), 1);
+    assert!(view.uncertainties.iter().any(
+        |entry| entry.contains("arxiv:9") && entry.contains("invalid structured model output")
+    ));
 }

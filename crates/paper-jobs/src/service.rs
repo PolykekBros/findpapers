@@ -522,6 +522,30 @@ where
             return Ok(JobStatus::Partial);
         }
     };
+    // Per-paper problems were repaired or skipped inside the review; surface them as job
+    // failures so the run reports Partial instead of silently dropping content.
+    for failure in &report.failures {
+        record_failure(
+            &store,
+            job_id,
+            JobStage::Reviewing,
+            &failure.target,
+            &failure.message,
+        )?;
+    }
+    if report.reviews.is_empty() {
+        // Nothing survived the review; fall back to the metadata-only table.
+        progress(
+            &store,
+            job_id,
+            JobStage::Reporting,
+            "Rendering a bibliographic table because no paper review succeeded",
+        )?;
+        let view =
+            paper_report::build_metadata_report(&brief, &parsed_papers, paper_report::timestamp());
+        save_report_artifacts(&store, &artifacts, job_id, &view, &components).await?;
+        return Ok(JobStatus::Partial);
+    }
     if is_cancelled(&cancellation) {
         return Ok(JobStatus::Cancelled);
     }

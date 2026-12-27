@@ -82,15 +82,14 @@ pub fn build_report(
     let mut rows = Vec::with_capacity(report.reviews.len());
     let mut notes = Vec::with_capacity(report.reviews.len());
     for review in &report.reviews {
-        let Some(paper) = papers
+        let Some(parsed) = papers
             .iter()
-            .map(|parsed| &parsed.paper)
-            .find(|candidate| candidate.id == review.paper_id)
+            .find(|candidate| candidate.paper.id == review.paper_id)
         else {
             continue;
         };
-        rows.push(build_row(review, paper));
-        notes.push(build_notes(review, paper));
+        rows.push(build_row(review, parsed));
+        notes.push(build_notes(review, &parsed.paper));
     }
 
     let synthesis = vec![
@@ -115,6 +114,12 @@ pub fn build_report(
         uncertainties.extend(review.uncertainties.iter().cloned());
     }
     uncertainties.extend(brief.uncertainties.iter().cloned());
+    for failure in &report.failures {
+        uncertainties.push(format!(
+            "пропущено ({}): {}",
+            failure.target, failure.message
+        ));
+    }
     dedup(&mut uncertainties);
 
     ResearchReport {
@@ -132,8 +137,8 @@ pub fn build_report(
 
 /// Builds a bibliographic-only report for jobs whose model review failed.
 ///
-/// The evidence columns are intentionally empty so a reader can still see what
-/// was found without mistaking placeholder text for a reviewed claim.
+/// The evidence columns are filled with short excerpts taken straight from the parsed
+/// paper text (marked as unverified) so a reader can still see what each paper is about.
 pub fn build_metadata_report(
     brief: &ResearchBrief,
     papers: &[ParsedPaper],
@@ -147,26 +152,44 @@ pub fn build_metadata_report(
                 title: clean(&parsed.paper.title),
                 authors: format_authors(&parsed.paper.authors),
                 year: year_of(&parsed.paper.published),
-                experiment: "—".to_string(),
-                conditions: "обзор не завершён".to_string(),
-                results: "—".to_string(),
+                experiment: heuristic_experiment(parsed),
+                conditions: heuristic_conditions(parsed),
+                results: heuristic_results(parsed),
                 link,
                 link_label,
             }
         })
         .collect();
+    let notes = papers
+        .iter()
+        .filter(|parsed| !clean(&parsed.paper.summary).is_empty())
+        .map(|parsed| PaperNotes {
+            title: clean(&parsed.paper.title),
+            summary: clean(&parsed.paper.summary),
+            limitations: Vec::new(),
+            uncertainties: Vec::new(),
+        })
+        .collect();
+    let mut uncertainties =
+        vec![METADATA_FALLBACK_NOTE.to_string(); usize::from(!papers.is_empty())];
+    uncertainties.extend(brief.uncertainties.iter().cloned());
+    dedup(&mut uncertainties);
     ResearchReport {
         objective: brief.objective.clone(),
         generated_at,
         columns: COLUMNS,
         rows,
-        notes: Vec::new(),
+        notes,
         synthesis: Vec::new(),
-        uncertainties: brief.uncertainties.clone(),
+        uncertainties,
         citations_total: 0,
         citations_unresolved: 0,
     }
 }
+
+/// Shown whenever the report falls back to raw text excerpts instead of reviewed claims.
+pub const METADATA_FALLBACK_NOTE: &str = "Модельный обзор не завершился: колонки «Эксперимент/модель» и «Результаты» заполнены \
+    выдержками из текста статей без проверки моделью.";
 
 /// Renders the Markdown/HTML/PDF trio for any already-built view model.
 pub async fn render_artifacts(
@@ -195,15 +218,25 @@ pub async fn render_artifacts(
     }
 }
 
-fn build_row(review: &PaperReview, paper: &Paper) -> ReportRow {
-    let (link, link_label) = best_link(paper);
+fn build_row(review: &PaperReview, paper: &ParsedPaper) -> ReportRow {
+    let (link, link_label) = best_link(&paper.paper);
+    let experiment = join_claims(&review.methods);
+    let results = join_claims(&review.findings);
     ReportRow {
-        title: clean(&paper.title),
-        authors: format_authors(&paper.authors),
-        year: year_of(&paper.published),
-        experiment: join_claims(&review.methods),
-        conditions: build_conditions(review, paper),
-        results: join_claims(&review.findings),
+        title: clean(&paper.paper.title),
+        authors: format_authors(&paper.paper.authors),
+        year: year_of(&paper.paper.published),
+        experiment: if experiment == "—" {
+            heuristic_experiment(paper)
+        } else {
+            experiment
+        },
+        conditions: build_conditions(review, &paper.paper),
+        results: if results == "—" {
+            heuristic_results(paper)
+        } else {
+            results
+        },
         link,
         link_label,
     }
@@ -227,7 +260,7 @@ fn build_notes(review: &PaperReview, paper: &Paper) -> PaperNotes {
     }
 }
 
-fn build_conditions(review: &PaperReview, _paper: &Paper) -> String {
+fn build_conditions(review: &PaperReview, paper: &Paper) -> String {
     let mut parts = Vec::new();
     let sections = evidence_sections(&review.methods);
     if !sections.is_empty() {
@@ -247,9 +280,131 @@ fn build_conditions(review: &PaperReview, _paper: &Paper) -> String {
         parts.push(format!("оговорки: {}", caveats.join("; ")));
     }
     if parts.is_empty() {
-        return "—".to_string();
+        return heuristic_conditions_from(paper);
     }
     parts.join(" · ")
+}
+
+/// Heuristic excerpt length for table cells, in characters.
+const SNIPPET_CHARS: usize = 320;
+
+/// Sections that usually describe the experimental setup or the model itself.
+const EXPERIMENT_HEADINGS: [&str; 4] = ["Methods", "Experiments", "Materials and Methods", "Model"];
+
+/// Sections that usually carry outcomes.
+const RESULT_HEADINGS: [&str; 3] = ["Results", "Findings", "Conclusion"];
+
+fn heuristic_experiment(paper: &ParsedPaper) -> String {
+    let mut parts = Vec::new();
+    for section in select_sections(&paper.sections, &EXPERIMENT_HEADINGS) {
+        parts.push(format!(
+            "{}: {}",
+            section.title,
+            truncate_snippet(&section.text, SNIPPET_CHARS)
+        ));
+    }
+    if parts.is_empty() {
+        let abstract_text = clean(&paper.paper.summary);
+        if !abstract_text.is_empty() {
+            parts.push(format!(
+                "из аннотации: {}",
+                truncate_snippet(&abstract_text, SNIPPET_CHARS)
+            ));
+        }
+    }
+    if parts.is_empty() {
+        return "—".to_string();
+    }
+    parts.join("\n")
+}
+
+fn heuristic_results(paper: &ParsedPaper) -> String {
+    let mut parts = Vec::new();
+    for section in select_sections(&paper.sections, &RESULT_HEADINGS) {
+        parts.push(format!(
+            "{}: {}",
+            section.title,
+            truncate_snippet(&section.text, SNIPPET_CHARS)
+        ));
+    }
+    if parts.is_empty() {
+        let abstract_text = clean(&paper.paper.summary);
+        if !abstract_text.is_empty() {
+            parts.push(format!(
+                "из аннотации: {}",
+                truncate_snippet(&abstract_text, SNIPPET_CHARS)
+            ));
+        }
+    }
+    if parts.is_empty() {
+        return "—".to_string();
+    }
+    parts.join("\n")
+}
+
+fn heuristic_conditions(paper: &ParsedPaper) -> String {
+    heuristic_conditions_from(&paper.paper)
+}
+
+/// Bibliographic context: where and when the paper was published, plus which sections of
+/// the parsed text were available to work with.
+fn heuristic_conditions_from(paper: &Paper) -> String {
+    let mut parts = Vec::new();
+    let year = year_of(&paper.published);
+    if year != "—" {
+        parts.push(format!("год: {year}"));
+    }
+    if let Some(doi) = paper
+        .doi
+        .as_deref()
+        .map(clean)
+        .filter(|value| !value.is_empty())
+    {
+        parts.push(format!("DOI: {doi}"));
+    }
+    if let Some(source) = paper
+        .id
+        .split_once(':')
+        .map(|(provider, _)| provider.to_string())
+        .filter(|provider| !provider.is_empty())
+    {
+        parts.push(format!("источник: {source}"));
+    }
+    if parts.is_empty() {
+        "—".to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// Picks the first matching section per heading, preserving the given heading order.
+fn select_sections<'a>(
+    sections: &'a [paper_parsing::PaperSection],
+    headings: &[&str],
+) -> Vec<&'a paper_parsing::PaperSection> {
+    let mut chosen = Vec::new();
+    let mut used = std::collections::HashSet::new();
+    for heading in headings {
+        if let Some(section) = sections.iter().find(|section| {
+            section.title.eq_ignore_ascii_case(heading) && used.insert(section.title.clone())
+        }) {
+            chosen.push(section);
+        }
+    }
+    chosen
+}
+
+fn truncate_snippet(text: &str, max_chars: usize) -> String {
+    let text = clean(text);
+    if text.chars().count() <= max_chars {
+        return text;
+    }
+    let cut: String = text.chars().take(max_chars).collect();
+    let cut = match cut.rfind(' ') {
+        Some(space) if space > max_chars / 2 => &cut[..space],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end())
 }
 
 fn section(heading: &'static str, claims: &[EvidenceClaim]) -> SynthesisSection {
