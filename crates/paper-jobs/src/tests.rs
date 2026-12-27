@@ -1,10 +1,11 @@
-use crate::{FilesystemArtifactStore, JobStatus, ResearchJobService, SqliteJobStore};
+use crate::{FilesystemArtifactStore, JobStage, JobStatus, ResearchJobService, SqliteJobStore};
 use paper_finder::{PaperFinder, PaperSearcher, SearchFuture, SearchQuery, SearchResults};
 use paper_models::{
     Evidence, EvidenceClaim, LiteratureSynthesis, Paper, PaperLink, PaperLinkRel, PaperReview,
     ResearchBrief, SearchTask,
 };
 use paper_parsing::{PaperDownloader, PaperParser, ParsedPaper, PdfFetchFuture};
+use paper_report::PdfCompiler;
 use paper_review::testing::MockAgentBackend;
 use paper_review::{AgentBackend, AgentFuture, ReviewReport};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -181,13 +182,14 @@ async fn completes_pipeline_and_persists_report_artifacts() {
         failure: false,
     })]);
     let store = store();
-    let jobs = ResearchJobService::new(
+    let jobs = ResearchJobService::with_pdf_compiler(
         finder,
         FixedDownloader,
         FixedParser,
         backend(),
         Arc::clone(&store),
         Arc::clone(&artifacts),
+        PdfCompiler::disabled(),
     );
 
     let id = jobs.submit("Review fixture topic").await.unwrap();
@@ -214,12 +216,107 @@ async fn completes_pipeline_and_persists_report_artifacts() {
     let report: ReviewReport =
         serde_json::from_slice(&artifacts.read(report_artifact).await.unwrap()).unwrap();
     assert_eq!(report.reviews.len(), 1);
+
+    let markdown = record
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.name == "review-report.md")
+        .unwrap();
+    let markdown = String::from_utf8(artifacts.read(markdown).await.unwrap()).unwrap();
+    for column in paper_report::COLUMNS {
+        assert!(markdown.contains(column), "missing column {column}");
+    }
+    assert!(markdown.contains("Fixture paper on the topic"));
+    assert!(markdown.contains("A. Author"));
+    assert!(markdown.contains("2025"));
+
+    let html = record
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.name == "review-report.html")
+        .unwrap();
+    let html = String::from_utf8(artifacts.read(html).await.unwrap()).unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>"));
+    assert!(
+        !record
+            .artifacts
+            .iter()
+            .any(|artifact| artifact.name == "review-report.pdf")
+    );
     assert!(
         record
             .events
             .iter()
             .any(|event| { event.kind == crate::JobEventKind::Completed })
     );
+
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}
+
+#[tokio::test]
+async fn review_failure_still_produces_a_metadata_only_report() {
+    let root = artifact_root("report-fallback");
+    let artifacts = Arc::new(FilesystemArtifactStore::new(&root));
+    let finder = PaperFinder::new(vec![Box::new(FixedSearcher {
+        results: SearchResults {
+            papers: vec![paper()],
+            total_results: 1,
+            start: 0,
+            items_per_page: 1,
+        },
+        failure: false,
+    })]);
+    let store = store();
+    let jobs = ResearchJobService::with_pdf_compiler(
+        finder,
+        FixedDownloader,
+        FixedParser,
+        // No registered review: the backend fails during the reviewing stage.
+        MockAgentBackend::new(
+            brief(),
+            LiteratureSynthesis {
+                themes: Vec::new(),
+                agreements: Vec::new(),
+                disagreements: Vec::new(),
+                coverage_gaps: Vec::new(),
+                uncertainties: Vec::new(),
+            },
+            Vec::new(),
+        ),
+        Arc::clone(&store),
+        Arc::clone(&artifacts),
+        PdfCompiler::disabled(),
+    );
+
+    let id = jobs.submit("Review fixture topic").await.unwrap();
+    let record = jobs.wait(id).await.unwrap();
+    assert_eq!(record.status, JobStatus::Partial);
+    assert!(
+        record
+            .failures
+            .iter()
+            .any(|failure| failure.stage == Some(JobStage::Reviewing))
+    );
+    assert!(
+        !record
+            .failures
+            .iter()
+            .any(|failure| failure.stage == Some(JobStage::Reporting))
+    );
+    assert!(
+        !record
+            .artifacts
+            .iter()
+            .any(|artifact| artifact.name == "review-report.json")
+    );
+    let markdown = record
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.name == "review-report.md")
+        .unwrap();
+    let markdown = String::from_utf8(artifacts.read(markdown).await.unwrap()).unwrap();
+    assert!(markdown.contains("Fixture paper on the topic"));
+    assert!(markdown.contains("https://example.test/fixture.pdf"));
 
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
@@ -244,13 +341,14 @@ async fn provider_failure_is_retained_as_a_partial_result() {
             failure: true,
         }),
     ]);
-    let jobs = ResearchJobService::new(
+    let jobs = ResearchJobService::with_pdf_compiler(
         finder,
         FixedDownloader,
         FixedParser,
         backend(),
         store(),
         artifacts,
+        PdfCompiler::disabled(),
     );
 
     let record = jobs.submit("Review fixture topic").await.unwrap();
@@ -269,7 +367,7 @@ async fn cancellation_stops_at_the_next_pipeline_checkpoint() {
     let started = Arc::new(Notify::new());
     let release = Arc::new(Notify::new());
     let finder = PaperFinder::new(Vec::new());
-    let jobs = ResearchJobService::new(
+    let jobs = ResearchJobService::with_pdf_compiler(
         finder,
         FixedDownloader,
         FixedParser,
@@ -280,6 +378,7 @@ async fn cancellation_stops_at_the_next_pipeline_checkpoint() {
         },
         store(),
         Arc::new(FilesystemArtifactStore::new(&root)),
+        PdfCompiler::disabled(),
     );
 
     let id = jobs.submit("Review fixture topic").await.unwrap();

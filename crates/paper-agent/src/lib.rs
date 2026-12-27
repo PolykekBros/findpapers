@@ -12,6 +12,14 @@ const DEFAULT_TIMEOUT_SECONDS: u64 = 600;
 const DEFAULT_MAX_TOKENS: u32 = 8_192;
 const MAX_PAPER_TEXT_CHARS: usize = 100_000;
 
+/// Free-text values are rendered into a Russian-language report, so the model must answer in
+/// Russian while JSON keys, paper IDs, search queries and quotes stay exactly as required.
+const RUSSIAN_OUTPUT_INSTRUCTION: &str = "Write every free-text value (objective, purpose, key \
+concepts, inclusion and exclusion criteria, uncertainties, and all claim statements) in Russian. \
+Keep JSON keys in English. Write search task queries in the language the literature is published \
+in, usually English, because they are sent to bibliographic APIs. Keep paper_id values unchanged \
+and quote evidence verbatim in the original language of the supplied source text.";
+
 #[derive(Debug, Error)]
 pub enum AgentConfigError {
     #[error("{0} must be set")]
@@ -123,6 +131,7 @@ impl OpenAiAgentBackend {
         system_prompt: &str,
         input: &impl Serialize,
     ) -> paper_review::Result<T> {
+        let system_prompt = format!("{system_prompt} {RUSSIAN_OUTPUT_INSTRUCTION}");
         let input = serde_json::to_string(input).map_err(|error| {
             ReviewError::Backend(format!("could not encode model input: {error}"))
         })?;
@@ -132,7 +141,7 @@ impl OpenAiAgentBackend {
             messages: [
                 ChatMessage {
                     role: "system",
-                    content: system_prompt,
+                    content: &system_prompt,
                 },
                 ChatMessage {
                     role: "user",
@@ -497,6 +506,12 @@ mod tests {
         );
         assert_eq!(request["model"], expected_model);
         assert_eq!(request["response_format"]["type"], "json_object");
+        assert!(
+            request["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .contains("in Russian")
+        );
         assert!(
             request["messages"][1]["content"]
                 .as_str()

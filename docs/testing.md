@@ -23,7 +23,12 @@ tests are opt-in and must never be required by the normal test suite.
   inputs to test extraction and errors without network access.
 - `paper-jobs` uses fixture searchers, a fixed downloader/parser, and
   a mock agent backend to test completion, artifact persistence,
-  partial provider failures, and cancellation without network access.
+  partial provider failures, report artifacts, and cancellation without
+  network access. The PDF compiler is injected as disabled so the suite
+  never shells out to WeasyPrint.
+- `paper-report` tests column mapping, Markdown/HTML escaping, and the
+  empty-report path with pure fixtures; the real WeasyPrint compile test
+  skips itself when the binary is absent.
 - `paper-server` tests bearer authentication, request/job limits, and
   terminal SSE event delivery through its in-process router.
 - `paper-agent` tests its OpenAI-compatible request/response path against
@@ -48,6 +53,9 @@ requires network access.
   `paper-review`.
 - Pipeline tests in `paper-jobs` inject mock searchers, downloader,
   parser, and reviewer components.
+- Rendering and escaping tests live with `paper-report`; compiler
+  presence is treated as an environment detail, not a test
+  requirement.
 - `paper-server` uses a mock job API for HTTP boundary and
   authorization tests.
 - `paper-agent` uses a local mock chat-completions endpoint for

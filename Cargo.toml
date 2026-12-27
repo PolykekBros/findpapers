@@ -5,6 +5,7 @@ members = [
     "crates/paper-providers",
     "crates/paper-parsing",
     "crates/paper-review",
+    "crates/paper-report",
     "crates/paper-agent",
     "crates/paper-jobs",
     "crates/paper-server",

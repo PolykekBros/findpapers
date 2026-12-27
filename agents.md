@@ -16,6 +16,8 @@ next phases are in [docs/workspace-plan.md](docs/workspace-plan.md).
   heuristic sections, and numbered references.
 - `paper-review` — provider-independent agent contract, structured
   research plans/reviews/synthesis, and evidence/citation validation.
+- `paper-report` — Russian report view model, Markdown/HTML rendering,
+  and optional WeasyPrint PDF compilation.
 - `paper-jobs` — asynchronous research pipeline, SQLite job lifecycle,
   cancellation, partial failures, and filesystem artifacts.
 - `paper-cli` — arXiv search/download and remote research-job commands.
@@ -36,6 +38,7 @@ crates/
   paper-providers/
   paper-parsing/
   paper-review/
+  paper-report/
   paper-jobs/
   paper-server/
   paper-cli/

@@ -7,6 +7,7 @@ edition.workspace = true
 paper-finder = { path = "../paper-finder" }
 paper-models = { path = "../paper-models" }
 paper-parsing = { path = "../paper-parsing" }
+paper-report = { path = "../paper-report" }
 paper-review = { path = "../paper-review" }
 rusqlite.workspace = true
 serde.workspace = true

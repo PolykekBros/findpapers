@@ -97,6 +97,8 @@ are excluded when a cutoff is set.
 - `paper-parsing`: download, text extraction, and parsed-paper
   contracts (current).
 - `paper-review`: agent backend and structured review interfaces.
+- `paper-report`: report view model, renderer, and the injectable
+  `PdfCompiler` boundary around the external WeasyPrint binary.
 - `paper-jobs`: pipeline and job lifecycle interfaces.
 
 Avoid putting provider-specific details in shared models. Keep

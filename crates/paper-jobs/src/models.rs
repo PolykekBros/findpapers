@@ -52,6 +52,7 @@ pub enum JobStage {
     Parsing,
     Reviewing,
     Verifying,
+    Reporting,
 }
 
 impl JobStage {
@@ -63,6 +64,7 @@ impl JobStage {
             Self::Parsing => "parsing",
             Self::Reviewing => "reviewing",
             Self::Verifying => "verifying",
+            Self::Reporting => "reporting",
         }
     }
 
@@ -74,6 +76,7 @@ impl JobStage {
             "parsing" => Some(Self::Parsing),
             "reviewing" => Some(Self::Reviewing),
             "verifying" => Some(Self::Verifying),
+            "reporting" => Some(Self::Reporting),
             _ => None,
         }
     }

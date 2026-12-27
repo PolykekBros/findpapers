@@ -72,6 +72,20 @@ and dependency direction.
       runtime; clients such as a separate Telegram bot use the REST/SSE
       API.
 
+## Phase 8 — Human-Readable Reports
+
+- [x] Add `paper-report`: a Russian report view model that joins review
+      claims with parsed-paper bibliographic metadata.
+- [x] Render a seven-column summary table plus per-paper notes,
+      synthesis, and uncertainties as Markdown and printable HTML.
+- [x] Compile the HTML to PDF with an injected, optional WeasyPrint
+      step controlled by `PAPERS_PDF_REPORT`/`PAPERS_WEASYPRINT_BIN`.
+- [x] Emit the report artifacts from `paper-jobs` in a dedicated
+      `reporting` stage, including a metadata-only fallback when the
+      agent review fails.
+- [x] Ask the live agent backend for Russian free-text values while
+      keeping English JSON keys and English search queries.
+
 ## Later
 
 - Persistent caching and job recovery.

@@ -1,0 +1,12 @@
+[package]
+name = "paper-report"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+chrono.workspace = true
+paper-models = { path = "../paper-models" }
+paper-parsing = { path = "../paper-parsing" }
+paper-review = { path = "../paper-review" }
+thiserror.workspace = true
+tokio.workspace = true

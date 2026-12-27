@@ -3,6 +3,7 @@ use crate::{
 };
 use paper_finder::{PaperFinder, SearchQuery};
 use paper_parsing::{PaperDownloader, PaperParser};
+use paper_report::PdfCompiler;
 use paper_review::{AgentBackend, PaperReviewService};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex, watch};
@@ -12,6 +13,7 @@ struct Components<B, D, P> {
     downloader: D,
     parser: P,
     reviewer: PaperReviewService<B>,
+    pdf_compiler: PdfCompiler,
 }
 
 struct ActiveJob {
@@ -46,12 +48,34 @@ where
         store: Arc<SqliteJobStore>,
         artifacts: Arc<FilesystemArtifactStore>,
     ) -> Self {
+        Self::with_pdf_compiler(
+            finder,
+            downloader,
+            parser,
+            backend,
+            store,
+            artifacts,
+            PdfCompiler::from_env(),
+        )
+    }
+
+    /// Same construction with an explicitly chosen PDF compiler.
+    pub fn with_pdf_compiler(
+        finder: PaperFinder,
+        downloader: D,
+        parser: P,
+        backend: B,
+        store: Arc<SqliteJobStore>,
+        artifacts: Arc<FilesystemArtifactStore>,
+        pdf_compiler: PdfCompiler,
+    ) -> Self {
         Self {
             components: Arc::new(Components {
                 finder,
                 downloader,
                 parser,
                 reviewer: PaperReviewService::new(backend),
+                pdf_compiler,
             }),
             store,
             artifacts,
@@ -482,6 +506,19 @@ where
                 "agent_backend",
                 &error.to_string(),
             )?;
+            // Still deliver a bibliographic table so the run is not wasted.
+            progress(
+                &store,
+                job_id,
+                JobStage::Reporting,
+                "Rendering a bibliographic table because the review failed",
+            )?;
+            let view = paper_report::build_metadata_report(
+                &brief,
+                &parsed_papers,
+                paper_report::timestamp(),
+            );
+            save_report_artifacts(&store, &artifacts, job_id, &view, &components).await?;
             return Ok(JobStatus::Partial);
         }
     };
@@ -497,6 +534,19 @@ where
         &serde_json::to_vec_pretty(&report)?,
     )
     .await?;
+    if is_cancelled(&cancellation) {
+        return Ok(JobStatus::Cancelled);
+    }
+
+    progress(
+        &store,
+        job_id,
+        JobStage::Reporting,
+        "Rendering the Russian report table and compiling the PDF",
+    )?;
+    let view =
+        paper_report::build_report(&brief, &report, &parsed_papers, paper_report::timestamp());
+    save_report_artifacts(&store, &artifacts, job_id, &view, &components).await?;
 
     let record = store.get_job(job_id)?.ok_or(JobError::NotFound(job_id))?;
     Ok(if record.failures.is_empty() {
@@ -504,6 +554,62 @@ where
     } else {
         JobStatus::Partial
     })
+}
+
+/// Persists the Markdown/HTML/PDF report trio; a compiler failure is recorded as
+/// a stage failure instead of discarding the rendered report.
+async fn save_report_artifacts<B, D, P>(
+    store: &SqliteJobStore,
+    artifacts: &FilesystemArtifactStore,
+    job_id: i64,
+    view: &paper_report::ResearchReport,
+    components: &Components<B, D, P>,
+) -> Result<()> {
+    let (rendered, compile_error) =
+        paper_report::render_artifacts(view, &components.pdf_compiler).await;
+    save_artifact(
+        store,
+        artifacts,
+        job_id,
+        "review-report.md",
+        "text/markdown; charset=utf-8",
+        &rendered.markdown,
+    )
+    .await?;
+    save_artifact(
+        store,
+        artifacts,
+        job_id,
+        "review-report.html",
+        "text/html; charset=utf-8",
+        &rendered.html,
+    )
+    .await?;
+    let compile_error =
+        compile_error.filter(|error| !matches!(error, paper_report::ReportError::Disabled));
+    if let Some(error) = compile_error {
+        return record_failure(
+            store,
+            job_id,
+            JobStage::Reporting,
+            "pdf_compiler",
+            &error.to_string(),
+        );
+    }
+    match rendered.pdf {
+        Some(pdf) => {
+            save_artifact(
+                store,
+                artifacts,
+                job_id,
+                "review-report.pdf",
+                "application/pdf",
+                &pdf,
+            )
+            .await
+        }
+        None => Ok(()),
+    }
 }
 
 async fn save_artifact(

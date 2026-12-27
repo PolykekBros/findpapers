@@ -98,12 +98,38 @@ The response contains the job `id`. Clients can:
 - Subscribe to `GET /jobs/{id}/events` for SSE progress.
 - Fetch an artifact with `GET /jobs/{id}/artifacts/{name}`. Common
   outputs include `research-brief.json`, `search-results.json`,
-  `paper-0001.txt`, and `review-report.json`.
+  `paper-0001.txt`, `review-report.json`, `review-report.md`,
+  `review-report.html`, and `review-report.pdf`.
 - Request cancellation with `DELETE /jobs/{id}`.
 
 The same API can be embedded as a library; the executable supplies the
 default academic providers, PDF parser, OpenAI-compatible agent, and
 SQLite/filesystem job stores.
+
+## Research report artifacts
+
+After the reviewing stage the `reporting` stage renders a Russian-language
+summary of every parsed paper into `review-report.md` and `review-report.html`,
+and then compiles the HTML into `review-report.pdf`. The table columns are
+`Название`, `Авторы`, `год`, `Эксперимент/модель`, `условия`, `Результаты`,
+`Ссылка`. DOI is preferred as the link, falling back to the provider PDF or
+abstract URL.
+
+If the agent backend fails during reviewing, the job still produces the report
+from bibliographic metadata alone (title, authors, year, links), so a run is
+never wasted. A PDF compiler failure is recorded as a `reporting` stage failure
+and the Markdown/HTML artifacts remain available.
+
+Compilation uses [WeasyPrint](https://weasyprint.readthedocs.io/) and is
+controlled by environment variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PAPERS_PDF_REPORT` | enabled | Set to `0`, `false`, `off`, or `no` to skip PDF compilation and ship only Markdown/HTML. |
+| `PAPERS_WEASYPRINT_BIN` | `weasyprint` | Alternative compiler executable (for example a virtualenv path). |
+
+The runtime image installs `weasyprint` and `fonts-dejavu-core`, so PDF output
+works out of the box. An empty value for either variable is treated as unset.
 
 ## Container image and remote Podman
 

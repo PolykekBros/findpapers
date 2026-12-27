@@ -1149,6 +1149,7 @@ dependencies = [
  "paper-finder",
  "paper-models",
  "paper-parsing",
+ "paper-report",
  "paper-review",
  "rusqlite",
  "serde",
@@ -1191,6 +1192,18 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "paper-report"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "paper-models",
+ "paper-parsing",
+ "paper-review",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

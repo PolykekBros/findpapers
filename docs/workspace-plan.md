@@ -17,6 +17,7 @@ crates/
   paper-parsing/      Downloading and parsing paper documents
   paper-review/       LLM-backed planning, review, and synthesis
   paper-agent/        OpenAI-compatible live model backend
+  paper-report/       Russian report rendering and PDF compilation
   paper-jobs/         Pipeline, job state, storage, and progress events
   paper-cli/          Command-line application
   paper-server/       REST/SSE adapter and server lifecycle helper
@@ -128,13 +129,21 @@ from process environment variables; the server executable optionally
 loads them from the workspace-root `.env`. This crate never places
 credentials in domain models or responses.
 
+### `paper-report`
+
+Owns the human-readable research report: a presentation view model
+joining `ReviewReport` claims with parsed-paper bibliographic metadata,
+Russian Markdown/HTML rendering with a fixed seven-column summary
+table, and optional WeasyPrint PDF compilation. It performs no network
+I/O and is injected into `paper-jobs` through a `PdfCompiler` value.
+
 ### `paper-jobs`
 
 Own the reusable application pipeline and long-running job lifecycle:
 
 ```text
 prompt -> research brief -> search -> deduplicate -> rank
-       -> download -> parse -> review -> verify -> synthesize
+       -> download -> parse -> review -> verify -> synthesize -> report
 ```
 
 It assembles finder, provider, parsing, and review components and
@@ -164,6 +173,7 @@ paper-cli ──> paper-providers ──> paper-finder ──> paper-models
     └─ HTTP ─> paper-server ──> paper-jobs
                                   ├──> paper-finder
                                   ├──> paper-parsing
+                                  ├──> paper-report ──> paper-review
                                   └──> paper-review ──> paper-parsing
 paper-server ──> paper-agent ──> paper-review
 ```
@@ -178,8 +188,12 @@ currently defined in the finder crate.
   parsing contracts.
 - `paper-review` depends on `paper-models` and parsed-paper contracts
   from `paper-parsing`.
-- `paper-jobs` composes finder, parsing, review, and models. The host
-  application injects provider implementations into `paper-finder`.
+- `paper-jobs` composes finder, parsing, review, report, and models.
+  The host application injects provider implementations into
+  `paper-finder`.
+- `paper-report` depends on `paper-models`, `paper-parsing`, and
+  `paper-review` types only to shape a presentation view model; it
+  never performs network calls.
 - `paper-cli` uses providers and parsing for local search/download, and
   talks to `paper-server` over HTTP for remote research jobs.
 - `paper-agent` implements the `paper-review` backend contract.

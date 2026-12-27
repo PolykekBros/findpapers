@@ -20,6 +20,8 @@ The repository is a Cargo workspace with nine crates:
   evidence-grounded review outputs.
 - `paper-agent` — OpenAI-compatible live implementation of the
   `paper-review` agent contract.
+- `paper-report` — Russian-language report view model, Markdown/HTML
+  rendering, and optional WeasyPrint PDF compilation.
 - `paper-jobs` — asynchronous research-job orchestration, SQLite
   lifecycle/progress persistence, cancellation, and filesystem
   artifacts.
