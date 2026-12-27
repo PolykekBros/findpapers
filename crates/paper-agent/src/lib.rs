@@ -664,10 +664,21 @@ fn parse_env_u32_allow_zero(name: &'static str, default: u32) -> Result<u32, Age
 }
 
 fn parse_env_usize(name: &'static str, default: usize) -> Result<usize, AgentConfigError> {
-    let Ok(value) = env::var(name) else {
+    parse_usize_value(name, env::var(name).ok(), default)
+}
+
+/// Resolves one optional integer variable, where unset, empty, and blank all mean "use the
+/// default". Compose files pass `${VAR:-}` for exactly that reason.
+fn parse_usize_value(
+    name: &'static str,
+    value: Option<String>,
+    default: usize,
+) -> Result<usize, AgentConfigError> {
+    let Some(value) = value.filter(|value| !value.trim().is_empty()) else {
         return Ok(default);
     };
     value
+        .trim()
         .parse::<usize>()
         .map_err(|error| AgentConfigError::InvalidValue {
             name,
@@ -992,6 +1003,21 @@ mod tests {
             select_paper_text(&parsed, 10),
             "x".repeat(10) + "\n[Paper text truncated to 10 characters]"
         );
+    }
+
+    #[test]
+    fn unset_or_blank_integer_variables_keep_the_default() {
+        assert_eq!(parse_usize_value("X", None, 7).unwrap(), 7);
+        assert_eq!(parse_usize_value("X", Some(String::new()), 7).unwrap(), 7);
+        assert_eq!(
+            parse_usize_value("X", Some("   ".to_string()), 7).unwrap(),
+            7
+        );
+        assert_eq!(
+            parse_usize_value("X", Some(" 56 ".to_string()), 7).unwrap(),
+            56
+        );
+        assert!(parse_usize_value("X", Some("many".to_string()), 7).is_err());
     }
 
     #[test]
