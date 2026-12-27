@@ -15,15 +15,15 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates libssl3 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home app \
-    && mkdir /data \
-    && chown app:app /data
+    && mkdir -p /var/lib/findpapers \
+    && chown app:app /var/lib/findpapers
 
 WORKDIR /app
 COPY --from=build /src/target/release/paper-server /usr/local/bin/paper-server
 
 ENV PAPERS_BIND=0.0.0.0:8080 \
-    PAPERS_DATA_DIR=/data
+    PAPERS_DATA_DIR=/var/lib/findpapers
 EXPOSE 8080
-VOLUME ["/data"]
+VOLUME ["/var/lib/findpapers"]
 USER app
 ENTRYPOINT ["paper-server"]

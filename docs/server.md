@@ -88,8 +88,8 @@ SQLite/filesystem job stores.
 
 The root `Dockerfile` builds the `paper-server` binary into a runtime
 image. It listens on `0.0.0.0:8080` in the container, stores SQLite and
-artifacts under `/data`, and runs as an unprivileged user. Mount a
-writable persistent volume at `/data`. Configure `PAPERS_API_KEY_FILE`
+artifacts under `/var/lib/findpapers`, and runs as an unprivileged user. Mount a
+writable persistent volume at `/var/lib/findpapers`. Configure `PAPERS_API_KEY_FILE`
 and `GATEWAY_API_KEY_FILE` for mounted secret paths; `GATEWAY_BASE_URL`,
 `GATEWAY_MODEL`, `OPENAI_TIMEOUT_SECONDS`, and `OPENAI_MAX_TOKENS` can
 also be set as ordinary environment variables. `PAPERS_BIND` and
@@ -116,7 +116,7 @@ FINDPAPERS_IMAGE=localhost/findpapers:2026-12-27 \
 ```
 
 An external bot `compose.yaml` can refer to that local image tag. Its
-backend service should expose port 8080 as needed, persist `/data`, set
+backend service should expose port 8080 as needed, persist `/var/lib/findpapers`, set
 the gateway base URL/model, and mount its Podman secrets at the file
 paths passed in the corresponding `_FILE` variables. For example:
 
@@ -126,13 +126,13 @@ services:
     image: ${FINDPAPERS_IMAGE:-localhost/findpapers:latest}
     environment:
       PAPERS_BIND: 0.0.0.0:8080
-      PAPERS_DATA_DIR: /data
+      PAPERS_DATA_DIR: /var/lib/findpapers
       PAPERS_API_KEY_FILE: /run/secrets/papers_api_key
       GATEWAY_API_KEY_FILE: /run/secrets/gateway_api_key
       GATEWAY_BASE_URL: ${GATEWAY_BASE_URL:-https://api.openai.com/v1}
       GATEWAY_MODEL: ${GATEWAY_MODEL:-gpt-4o-mini}
     volumes:
-      - papers-data:/data
+      - papers-data:/var/lib/findpapers
     secrets:
       - papers_api_key
       - gateway_api_key
