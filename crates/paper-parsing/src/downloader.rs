@@ -52,6 +52,7 @@ impl ReqwestPdfFetcher {
 
 fn pdf_timeout_from_env() -> Duration {
     match env::var("PAPERS_PDF_TIMEOUT_SECONDS") {
+        Ok(value) if value.trim().is_empty() => DEFAULT_PDF_TIMEOUT,
         Ok(value) => value
             .trim()
             .parse::<u64>()
