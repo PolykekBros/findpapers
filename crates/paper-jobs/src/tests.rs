@@ -548,3 +548,34 @@ fn sqlite_store_rejects_missing_job_records() {
     let store = SqliteJobStore::open_in_memory().unwrap();
     assert!(store.get_job(99).unwrap().is_none());
 }
+
+#[test]
+fn recover_interrupted_jobs_settles_only_unfinished_records() {
+    let store = SqliteJobStore::open_in_memory().unwrap();
+    let running = store.create_job("running topic").unwrap();
+    let finished = store.create_job("finished topic").unwrap();
+    store
+        .set_status(finished, JobStatus::Completed, None)
+        .unwrap();
+    store.set_status(running, JobStatus::Running, None).unwrap();
+
+    let recovered = store
+        .recover_interrupted_jobs("interrupted by restart")
+        .unwrap();
+
+    assert_eq!(recovered, vec![running]);
+    let job = store.get_job(running).unwrap().unwrap();
+    assert_eq!(job.status, JobStatus::Failed);
+    assert_eq!(job.error.as_deref(), Some("interrupted by restart"));
+    assert!(
+        job.events
+            .iter()
+            .any(|event| event.message == "interrupted by restart")
+    );
+    assert_eq!(
+        store.get_job(finished).unwrap().unwrap().status,
+        JobStatus::Completed
+    );
+    // A second pass is a no-op.
+    assert!(store.recover_interrupted_jobs("again").unwrap().is_empty());
+}

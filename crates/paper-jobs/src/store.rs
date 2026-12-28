@@ -178,6 +178,45 @@ impl SqliteJobStore {
         Ok(())
     }
 
+    /// Settles jobs that were still `queued`/`running` when the process died.
+    ///
+    /// Workers live only in memory, so after a restart nothing can advance such
+    /// a job; leaving it `running` would report a permanent zombie to clients.
+    /// Returns the identifiers that were marked as interrupted.
+    pub fn recover_interrupted_jobs(&self, message: &str) -> Result<Vec<i64>> {
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| JobError::StorePoisoned)?;
+        let ids = {
+            let mut statement = connection
+                .prepare("SELECT id FROM jobs WHERE status IN ('queued', 'running') ORDER BY id")?;
+            statement
+                .query_map([], |row| row.get::<_, i64>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        if ids.is_empty() {
+            return Ok(ids);
+        }
+
+        let now = timestamp_millis()?;
+        let transaction = connection.transaction()?;
+        for id in &ids {
+            transaction.execute(
+                "UPDATE jobs SET status = ?1, updated_at_millis = ?2, error = ?3 WHERE id = ?4",
+                params![JobStatus::Failed.as_str(), now, message, id],
+            )?;
+            transaction.execute(
+                "INSERT INTO job_events
+                    (job_id, kind, message, timestamp_millis)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![id, JobEventKind::Failed.as_str(), message, now],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(ids)
+    }
+
     pub fn get_job(&self, id: i64) -> Result<Option<JobRecord>> {
         let connection = self
             .connection

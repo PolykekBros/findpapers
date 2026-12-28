@@ -12,6 +12,7 @@ use tokio::net::TcpListener;
 
 const DEFAULT_BIND_ADDRESS: &str = "127.0.0.1:8080";
 const DEFAULT_DATA_DIRECTORY: &str = "./data";
+const INTERRUPTED_MESSAGE: &str = "Job was interrupted by a server restart before it finished.";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -53,12 +54,27 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "paper selection: at most {} reviewed papers, relevance threshold {}%",
         pipeline.max_reviewed, pipeline.min_relevance_percent
     );
+    let store = Arc::new(SqliteJobStore::open(data_directory.join("jobs.sqlite"))?);
+    // No worker survived the previous shutdown, so settle whatever it left behind.
+    match store.recover_interrupted_jobs(INTERRUPTED_MESSAGE) {
+        Ok(ids) if ids.is_empty() => {}
+        Ok(ids) => eprintln!(
+            "marked {} interrupted job(s) as failed: {}",
+            ids.len(),
+            ids.iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Err(error) => eprintln!("could not recover interrupted jobs: {error}"),
+    }
+
     let jobs = Arc::new(ResearchJobService::new(
         finder,
         PdfDownloader::new(),
         PdfParser::new(),
         backend,
-        Arc::new(SqliteJobStore::open(data_directory.join("jobs.sqlite"))?),
+        store,
         Arc::new(FilesystemArtifactStore::new(
             data_directory.join("artifacts"),
         )),
