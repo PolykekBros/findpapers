@@ -79,6 +79,17 @@ The default bind address is loopback-only. For remote bot access, bind
 only as needed and terminate TLS at a trusted reverse proxy. Keep the
 bearer token private.
 
+## Job lifecycle across restarts
+
+Job workers run in memory, so a server restart cannot resume them. On
+startup, after opening the SQLite store, the executable settles every
+job still recorded as `queued` or `running`: it marks the job `failed`
+with the error `Job was interrupted by a server restart before it
+finished.` and appends a matching terminal event, then logs the
+recovered ids. Artifacts written before the interruption stay
+downloadable. Clients should therefore treat a `running` status as a
+live worker only for the lifetime of the process that produced it.
+
 ## Submit Research
 
 Clients authenticate every request with
