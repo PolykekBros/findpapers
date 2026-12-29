@@ -122,17 +122,19 @@ SQLite/filesystem job stores.
 
 ## Research report artifacts
 
-After the reviewing stage the `reporting` stage renders a Russian-language
+After the reviewing stage the `reporting` stage renders an English-language
 summary of every reviewed paper into `review-report.md` and `review-report.html`,
 and then compiles the HTML into `review-report.pdf`. The table columns are
-`Название`, `Авторы`, `Год`, `Эксперимент/модель`, `Условия`, `Результаты`,
-`Ссылка`. DOI is preferred as the link, falling back to the provider PDF or
-abstract URL. Every cell comes from the structured review of the full article
-text: `Эксперимент/модель` states only whether the work is experimental, a
-computational or mathematical model, or both; `Условия` carries the
-experimental/modelling conditions; `Результаты` carries the main findings.
-Below the table, a single `Общий обзор` paragraph summarises everything the
-run found; it replaces the earlier per-paper abstract notes.
+`Title`, `Authors`, `Year`, `Experiment/model`, `Setup`, `Results`, `Link`.
+The HTML uses fixed column widths that give `Setup` and `Results` most of the
+page while `Year`, `Authors`, and `Experiment/model` stay narrow. DOI is
+preferred as the link, falling back to the provider PDF or abstract URL.
+Every cell comes from the structured review of the full article text:
+`Experiment/model` states only whether the work is experimental, a
+computational or mathematical model, or both; `Setup` carries the
+experimental/modelling conditions; `Results` carries the main findings.
+Below the table, a single `Overall overview` paragraph summarises everything
+the run found; it replaces the earlier per-paper abstract notes.
 
 Individual backend problems no longer abort the whole review: malformed or
 ungrounded answers are repaired per paper, and each repair or skipped stage is
@@ -150,7 +152,12 @@ and the Markdown/HTML artifacts remain available.
 Ranked candidates are not reviewed blindly. A `screening` stage asks the model
 for one relevance verdict per candidate (title plus a short abstract), keeps
 the verdicts at or above the relevance threshold, and caps the survivors, so
-only the most useful papers are downloaded, parsed, and reviewed in full. The
+only the most useful papers are downloaded, parsed, and reviewed in full.
+The screening prompt requires every core concept of the objective (the exact
+material or system AND the requested method); a different material, phase, or
+polymorph, or a shared method on an unrelated system, scores below the
+threshold. Research plans likewise combine all core concepts into each search
+query instead of searching for single keywords. The
 verdicts are stored in the `relevance-screening.json` artifact. If the
 screening call itself fails, the pipeline falls back to the ranking order
 instead of aborting; if nothing passes the threshold, the job fails.

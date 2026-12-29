@@ -17,7 +17,7 @@ crates/
   paper-parsing/      Downloading and parsing paper documents
   paper-review/       LLM-backed planning, review, and synthesis
   paper-agent/        OpenAI-compatible live model backend
-  paper-report/       Russian report rendering and PDF compilation
+  paper-report/       English report rendering and PDF compilation
   paper-jobs/         Pipeline, job state, storage, and progress events
   paper-cli/          Command-line application
   paper-server/       REST/SSE adapter and server lifecycle helper
@@ -133,7 +133,7 @@ credentials in domain models or responses.
 
 Owns the human-readable research report: a presentation view model
 joining `ReviewReport` claims with parsed-paper bibliographic metadata,
-Russian Markdown/HTML rendering with a fixed seven-column summary
+English Markdown/HTML rendering with a fixed seven-column summary
 table, and optional WeasyPrint PDF compilation. It performs no network
 I/O and is injected into `paper-jobs` through a `PdfCompiler` value.
 

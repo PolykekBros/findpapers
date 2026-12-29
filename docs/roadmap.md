@@ -74,7 +74,7 @@ and dependency direction.
 
 ## Phase 8 — Human-Readable Reports
 
-- [x] Add `paper-report`: a Russian report view model that joins review
+- [x] Add `paper-report`: a report view model that joins review
       claims with parsed-paper bibliographic metadata.
 - [x] Render a seven-column summary table plus per-paper notes,
       synthesis, and uncertainties as Markdown and printable HTML.
@@ -82,8 +82,8 @@ and dependency direction.
       step controlled by `PAPERS_PDF_REPORT`/`PAPERS_WEASYPRINT_BIN`.
 - [x] Emit the report artifacts from `paper-jobs` in a dedicated
       `reporting` stage.
-- [x] Ask the live agent backend for Russian free-text values while
-      keeping English JSON keys and English search queries.
+- [x] Ask the live agent backend for free-text values with English JSON
+      keys and English search queries.
 
 ## Phase 9 — Full-Text Reviews Worth Reading
 
@@ -93,12 +93,19 @@ and dependency direction.
 - [x] Review the extracted article instead of the annotation: the prompt
       asks for the study kind, its conditions, and the main results, and
       long texts are cut by section priority, not by head.
-- [x] Reshape the table into `Название`, `Авторы`, `Год`,
-      `Эксперимент/модель`, `Условия`, `Результаты`, `Ссылка` with
-      Russian cell values, and replace the per-paper abstract notes with
-      one `Общий обзор` paragraph.
+- [x] Reshape the table into `Title`, `Authors`, `Year`,
+      `Experiment/model`, `Setup`, `Results`, `Link` and replace the
+      per-paper abstract notes with one `Overall overview` paragraph.
 - [x] Fail the job with a message instead of shipping a metadata-only
       report when no model review survives.
+- [x] Render the report in English with content-first column widths:
+      `Setup` and `Results` get most of the page, `Year`/`Authors`/
+      `Experiment/model` stay narrow.
+- [x] Tighten research accuracy: plan queries must combine all core
+      concepts (material AND method AND property), screening scores
+      near-miss materials/phases below the threshold, and plain arXiv
+      keyword queries are rewritten to AND-joined `all:` terms instead
+      of arXiv's default OR expansion.
 - [ ] Verify live end-to-end output against a real article set.
 
 ## Later

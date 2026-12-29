@@ -8,7 +8,10 @@
 The `paper-providers` crate currently includes:
 
 - **arXiv** — Atom search, ID/author/title/category helpers, and PDF
-  link metadata.
+  link metadata. Plain keyword queries are rewritten into AND-joined
+  `all:` terms (quoted phrases stay phrases) because arXiv otherwise
+  OR-expands bare multi-word queries; queries that already use field
+  prefixes or boolean operators pass through untouched.
 - **Crossref** — works search, bibliographic metadata, DOI, and
   available content links.
 - **Semantic Scholar** — paper search, DOI and author metadata, and
