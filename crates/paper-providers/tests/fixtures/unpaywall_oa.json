@@ -1,0 +1,18 @@
+{
+  "doi": "10.1234/oa",
+  "is_oa": true,
+  "best_oa_location": {
+    "url_for_pdf": null,
+    "url_for_landing_page": "https://repo.example.org/record/1"
+  },
+  "oa_locations": [
+    {
+      "url_for_pdf": "https://repo.example.org/record/1/files/article.pdf",
+      "host_type": "repository"
+    },
+    {
+      "url_for_pdf": "https://other.example.org/copy.pdf",
+      "host_type": "publisher"
+    }
+  ]
+}
