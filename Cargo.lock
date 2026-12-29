@@ -1172,6 +1172,7 @@ version = "0.1.0"
 dependencies = [
  "paper-models",
  "pdf-extract",
+ "quick-xml",
  "reqwest",
  "thiserror",
  "tokio",
@@ -1228,8 +1229,10 @@ dependencies = [
  "paper-agent",
  "paper-finder",
  "paper-jobs",
+ "paper-models",
  "paper-parsing",
  "paper-providers",
+ "paper-report",
  "paper-review",
  "serde",
  "serde_json",

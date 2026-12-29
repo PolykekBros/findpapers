@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 paper-models = { path = "../paper-models" }
 pdf-extract.workspace = true
+quick-xml.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
 url.workspace = true

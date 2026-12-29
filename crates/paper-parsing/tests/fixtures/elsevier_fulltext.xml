@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<full-text-retrieval-response xmlns="http://www.elsevier.com/xml/svapi/article/dtd">
+  <coredata>
+    <prism:doi xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/">10.1016/j.example.2024.01.001</prism:doi>
+    <dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">Si implantation into alpha-Ga2O3</dc:title>
+  </coredata>
+  <originalText>
+    <xocs:doc xmlns:xocs="http://www.elsevier.com/xml/xocs/dtd">
+      <ce:abstract xmlns:ce="http://www.elsevier.com/xml/common/dtd">
+        <ce:para>We study donor activation in corundum Ga2O3.</ce:para>
+      </ce:abstract>
+      <ce:sections xmlns:ce="http://www.elsevier.com/xml/common/dtd">
+        <ce:section>
+          <ce:head><ce:section-title>1. Introduction</ce:section-title></ce:head>
+          <ce:para>Gallium oxide is an ultra-wide bandgap semiconductor.</ce:para>
+          <ce:para>The corundum phase is metastable.</ce:para>
+        </ce:section>
+        <ce:section>
+          <ce:head><ce:section-title>2. Experimental</ce:section-title></ce:head>
+          <ce:para>Si+ ions were implanted at 100 keV.</ce:para>
+        </ce:section>
+        <ce:section>
+          <ce:head><ce:section-title>3. Results</ce:section-title></ce:head>
+          <ce:para>Activation reached 40% after annealing.</ce:para>
+        </ce:section>
+      </ce:sections>
+      <ce:bibliography xmlns:ce="http://www.elsevier.com/xml/common/dtd">
+        <ce:bib-reference>
+          <ce:label>[1]</ce:label>
+          <ce:reference>
+            <ce:para>A. Author, J. Example 1 (2020) 1-10.</ce:para>
+          </ce:reference>
+        </ce:bib-reference>
+        <ce:bib-reference>
+          <ce:label>[2]</ce:label>
+          <ce:reference>
+            <ce:para>B. Writer, Another Journal 5 (2021) 20-30.</ce:para>
+            <ce:para>Continued reference line.</ce:para>
+          </ce:reference>
+        </ce:bib-reference>
+      </ce:bibliography>
+    </xocs:doc>
+  </originalText>
+</full-text-retrieval-response>
