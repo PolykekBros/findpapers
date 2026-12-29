@@ -1,3 +1,5 @@
+pub mod fulltext;
+
 use axum::{
     Json, Router,
     body::Body,
@@ -34,11 +36,9 @@ pub trait JobApi: Send + Sync {
     fn read_artifact(&self, job_id: i64, name: String) -> JobApiFuture<'_, (JobArtifact, Vec<u8>)>;
 }
 
-impl<B, D, P> JobApi for ResearchJobService<B, D, P>
+impl<B> JobApi for ResearchJobService<B>
 where
     B: paper_review::AgentBackend + 'static,
-    D: paper_parsing::PaperDownloader + Send + Sync + 'static,
-    P: paper_parsing::PaperParser + Send + Sync + 'static,
 {
     fn submit(&self, prompt: String, model: Option<String>) -> JobApiFuture<'_, i64> {
         Box::pin(async move { ResearchJobService::submit_with_model(self, prompt, model).await })

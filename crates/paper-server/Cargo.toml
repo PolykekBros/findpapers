@@ -10,7 +10,9 @@ futures-util.workspace = true
 paper-agent = { path = "../paper-agent" }
 paper-finder = { path = "../paper-finder" }
 paper-jobs = { path = "../paper-jobs" }
+paper-models = { path = "../paper-models" }
 paper-parsing = { path = "../paper-parsing" }
+paper-report = { path = "../paper-report" }
 paper-providers = { path = "../paper-providers" }
 paper-review = { path = "../paper-review" }
 serde.workspace = true

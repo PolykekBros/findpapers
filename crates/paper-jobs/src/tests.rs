@@ -579,3 +579,73 @@ fn recover_interrupted_jobs_settles_only_unfinished_records() {
     // A second pass is a no-op.
     assert!(store.recover_interrupted_jobs("again").unwrap().is_empty());
 }
+
+struct FailingDownloader;
+
+impl PaperDownloader for FailingDownloader {
+    fn download<'a>(&'a self, _paper: &'a Paper) -> PdfFetchFuture<'a> {
+        Box::pin(async {
+            Err(paper_parsing::Error::Download(
+                "HTTP error: 403 Forbidden".to_string(),
+            ))
+        })
+    }
+}
+
+struct XmlFullTextSource;
+
+impl paper_parsing::FullTextSource for XmlFullTextSource {
+    fn fetch_fulltext<'a>(&'a self, paper: &'a Paper) -> paper_parsing::FullTextFuture<'a> {
+        Box::pin(async move {
+            Ok(Some(ParsedPaper {
+                paper: paper.clone(),
+                text: "Grounded fixture text".to_string(),
+                sections: Vec::new(),
+                references: Vec::new(),
+            }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn fulltext_fallback_rescues_papers_whose_pdf_download_fails() {
+    let root = artifact_root("fulltext-fallback");
+    let artifacts = Arc::new(FilesystemArtifactStore::new(&root));
+    let mut fixture = paper();
+    fixture.doi = Some("10.1234/fixture".to_string());
+    let finder = PaperFinder::new(vec![Box::new(FixedSearcher {
+        results: SearchResults {
+            papers: vec![fixture],
+            total_results: 1,
+            start: 0,
+            items_per_page: 1,
+        },
+        failure: false,
+    })]);
+    let store = store();
+    let jobs = ResearchJobService::with_fulltext_fallbacks(
+        finder,
+        FailingDownloader,
+        vec![Arc::new(XmlFullTextSource)],
+        FixedParser,
+        backend(),
+        Arc::clone(&store),
+        Arc::clone(&artifacts),
+        PdfCompiler::disabled(),
+        PipelineConfig::default(),
+    );
+
+    let id = jobs.submit("Review fixture topic").await.unwrap();
+    let record = jobs.wait(id).await.unwrap();
+    assert_eq!(record.status, JobStatus::Completed);
+    assert!(record.failures.is_empty());
+    let text_artifact = record
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.name == "paper-0001.txt")
+        .expect("parsed fallback text artifact");
+    let text = String::from_utf8(artifacts.read(text_artifact).await.unwrap()).unwrap();
+    assert_eq!(text, "Grounded fixture text");
+
+    tokio::fs::remove_dir_all(root).await.unwrap();
+}

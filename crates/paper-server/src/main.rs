@@ -3,10 +3,14 @@ use paper_finder::{PaperFinder, PaperSearcher};
 use paper_jobs::{FilesystemArtifactStore, PipelineConfig, ResearchJobService, SqliteJobStore};
 use paper_parsing::{PdfDownloader, PdfParser};
 use paper_providers::{
-    ArxivClient, BioRxivClient, CrossrefClient, OpenAlexClient, RequestConfig,
-    SemanticScholarClient,
+    ArxivClient, BioRxivClient, CrossrefClient, ElsevierClient, OpenAlexClient, RequestConfig,
+    SemanticScholarClient, UnpaywallClient,
 };
-use paper_server::{ServerConfig, serve};
+use paper_server::{
+    ServerConfig,
+    fulltext::{ElsevierSource, UnpaywallSource},
+    serve,
+};
 use std::{env, error::Error, io::ErrorKind, net::SocketAddr, path::PathBuf, sync::Arc};
 use tokio::net::TcpListener;
 
@@ -69,21 +73,60 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Err(error) => eprintln!("could not recover interrupted jobs: {error}"),
     }
 
-    let jobs = Arc::new(ResearchJobService::new(
+    let fulltext_sources = fulltext_sources_from_env(&request_config);
+    let jobs = Arc::new(ResearchJobService::with_fulltext_fallbacks(
         finder,
         PdfDownloader::new(),
+        fulltext_sources,
         PdfParser::new(),
         backend,
         store,
         Arc::new(FilesystemArtifactStore::new(
             data_directory.join("artifacts"),
         )),
+        paper_report::PdfCompiler::from_env(),
+        pipeline,
     ));
 
     let listener = TcpListener::bind(bind_address).await?;
     eprintln!("paper-server listening on {}", listener.local_addr()?);
     serve(listener, jobs, ServerConfig::new(api_key)).await?;
     Ok(())
+}
+
+/// Full-text fallback sources, enabled by environment variables. Unpaywall
+/// needs only a contact email; Elsevier needs an API key with institutional
+/// entitlement (campus IP range or an explicit insttoken).
+fn fulltext_sources_from_env(
+    request_config: &RequestConfig,
+) -> Vec<Arc<dyn paper_parsing::FullTextSource>> {
+    let mut sources: Vec<Arc<dyn paper_parsing::FullTextSource>> = Vec::new();
+    if let Ok(email) = env::var("PAPERS_UNPAYWALL_EMAIL") {
+        let email = email.trim();
+        if !email.is_empty() {
+            eprintln!("full-text fallback: Unpaywall open-access lookup enabled");
+            sources.push(Arc::new(UnpaywallSource::new(
+                UnpaywallClient::new_with_config(email, request_config),
+            )));
+        }
+    }
+    if let Ok(api_key) = env::var("PAPERS_ELSEVIER_API_KEY") {
+        let api_key = api_key.trim();
+        if !api_key.is_empty() {
+            let insttoken = env::var("PAPERS_ELSEVIER_INSTTOKEN")
+                .ok()
+                .map(|token| token.trim().to_string())
+                .filter(|token| !token.is_empty());
+            eprintln!(
+                "full-text fallback: Elsevier ScienceDirect enabled (insttoken: {})",
+                if insttoken.is_some() { "yes" } else { "no" }
+            );
+            sources.push(Arc::new(ElsevierSource::new(
+                ElsevierClient::new_with_config(api_key, insttoken, request_config),
+            )));
+        }
+    }
+    sources
 }
 
 fn load_dotenv() -> Result<(), Box<dyn Error>> {

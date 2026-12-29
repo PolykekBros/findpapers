@@ -1,6 +1,6 @@
 use crate::{
-    FilesystemArtifactStore, JobError, JobEventKind, JobStage, JobStatus, PipelineConfig, Result,
-    SqliteJobStore,
+    FilesystemArtifactStore, FullTextDownloader, JobError, JobEventKind, JobStage, JobStatus,
+    PipelineConfig, Result, SqliteJobStore, fulltext,
 };
 use paper_finder::{PaperFinder, SearchQuery};
 use paper_models::{Paper, RelevanceAssessment};
@@ -10,10 +10,10 @@ use paper_review::{AgentBackend, PaperReviewService};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex, watch};
 
-struct Components<B, D, P> {
+struct Components<B> {
     finder: PaperFinder,
-    downloader: D,
-    parser: P,
+    downloader: FullTextDownloader,
+    parser: Arc<dyn PaperParser + Send + Sync>,
     reviewer: PaperReviewService<B>,
     pdf_compiler: PdfCompiler,
     pipeline: PipelineConfig,
@@ -29,24 +29,22 @@ struct JobInput {
     model: Option<String>,
 }
 
-pub struct ResearchJobService<B, D, P> {
-    components: Arc<Components<B, D, P>>,
+pub struct ResearchJobService<B> {
+    components: Arc<Components<B>>,
     store: Arc<SqliteJobStore>,
     artifacts: Arc<FilesystemArtifactStore>,
     active: Arc<Mutex<HashMap<i64, ActiveJob>>>,
     worker_errors: Arc<Mutex<HashMap<i64, String>>>,
 }
 
-impl<B, D, P> ResearchJobService<B, D, P>
+impl<B> ResearchJobService<B>
 where
     B: AgentBackend + 'static,
-    D: PaperDownloader + Send + Sync + 'static,
-    P: PaperParser + Send + Sync + 'static,
 {
     pub fn new(
         finder: PaperFinder,
-        downloader: D,
-        parser: P,
+        downloader: impl PaperDownloader + 'static,
+        parser: impl PaperParser + Send + Sync + 'static,
         backend: B,
         store: Arc<SqliteJobStore>,
         artifacts: Arc<FilesystemArtifactStore>,
@@ -66,8 +64,8 @@ where
     #[allow(clippy::too_many_arguments)]
     pub fn with_pipeline_config(
         finder: PaperFinder,
-        downloader: D,
-        parser: P,
+        downloader: impl PaperDownloader + 'static,
+        parser: impl PaperParser + Send + Sync + 'static,
         backend: B,
         store: Arc<SqliteJobStore>,
         artifacts: Arc<FilesystemArtifactStore>,
@@ -89,8 +87,8 @@ where
     /// Same construction with an explicitly chosen PDF compiler.
     pub fn with_pdf_compiler(
         finder: PaperFinder,
-        downloader: D,
-        parser: P,
+        downloader: impl PaperDownloader + 'static,
+        parser: impl PaperParser + Send + Sync + 'static,
         backend: B,
         store: Arc<SqliteJobStore>,
         artifacts: Arc<FilesystemArtifactStore>,
@@ -108,11 +106,61 @@ where
         )
     }
 
+    /// Same construction with full-text fallback sources (open-access copies,
+    /// publisher APIs) tried when a paper's PDF link cannot be downloaded.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_fulltext_fallbacks<D: PaperDownloader + 'static>(
+        finder: PaperFinder,
+        downloader: D,
+        fulltext_sources: Vec<Arc<dyn paper_parsing::FullTextSource>>,
+        parser: impl PaperParser + Send + Sync + 'static,
+        backend: B,
+        store: Arc<SqliteJobStore>,
+        artifacts: Arc<FilesystemArtifactStore>,
+        pdf_compiler: PdfCompiler,
+        pipeline: PipelineConfig,
+    ) -> Self {
+        let downloader = if fulltext_sources.is_empty() {
+            fulltext::plain(downloader)
+        } else {
+            fulltext::with_fallbacks(paper_parsing::FallbackDownloader::new(
+                downloader,
+                fulltext_sources,
+            ))
+        };
+        Self::build_with_downloader(
+            finder, downloader, parser, backend, store, artifacts, pdf_compiler, pipeline,
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn build(
         finder: PaperFinder,
-        downloader: D,
-        parser: P,
+        downloader: impl PaperDownloader + 'static,
+        parser: impl PaperParser + Send + Sync + 'static,
+        backend: B,
+        store: Arc<SqliteJobStore>,
+        artifacts: Arc<FilesystemArtifactStore>,
+        pdf_compiler: PdfCompiler,
+        pipeline: PipelineConfig,
+    ) -> Self {
+        Self::build_with_downloader(
+            finder,
+            fulltext::plain(downloader),
+            parser,
+            backend,
+            store,
+            artifacts,
+            pdf_compiler,
+            pipeline,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_with_downloader(
+        finder: PaperFinder,
+        downloader: FullTextDownloader,
+        parser: impl PaperParser + Send + Sync + 'static,
         backend: B,
         store: Arc<SqliteJobStore>,
         artifacts: Arc<FilesystemArtifactStore>,
@@ -125,7 +173,7 @@ where
             components: Arc::new(Components {
                 finder,
                 downloader,
-                parser,
+                parser: Arc::new(parser),
                 reviewer,
                 pdf_compiler,
                 pipeline,
@@ -313,10 +361,10 @@ where
     }
 }
 
-async fn run_pipeline<B, D, P>(
+async fn run_pipeline<B>(
     job_id: i64,
     input: JobInput,
-    components: Arc<Components<B, D, P>>,
+    components: Arc<Components<B>>,
     store: Arc<SqliteJobStore>,
     artifacts: Arc<FilesystemArtifactStore>,
     cancellation: watch::Receiver<bool>,
@@ -324,8 +372,6 @@ async fn run_pipeline<B, D, P>(
 ) -> Result<JobStatus>
 where
     B: AgentBackend + 'static,
-    D: PaperDownloader + Send + Sync + 'static,
-    P: PaperParser + Send + Sync + 'static,
 {
     let JobInput { prompt, model } = input;
     store.set_status(job_id, JobStatus::Running, None)?;
@@ -542,50 +588,26 @@ where
             JobStage::Downloading,
             &format!("Downloading paper {} of {paper_count}", index + 1),
         )?;
-        let pdf = match components.downloader.download(&paper).await {
-            Ok(pdf) => pdf,
+        let parsed = match components
+            .downloader
+            .download_parsed(&paper, Arc::clone(&components.parser))
+            .await
+        {
+            Ok(parsed) => parsed,
             Err(error) => {
-                record_failure(
-                    &store,
-                    job_id,
-                    JobStage::Downloading,
-                    &paper.id,
-                    &error.to_string(),
-                )?;
+                let stage = match error {
+                    paper_parsing::Error::Parse(_) | paper_parsing::Error::NoText => {
+                        JobStage::Parsing
+                    }
+                    _ => JobStage::Downloading,
+                };
+                record_failure(&store, job_id, stage, &paper.id, &error.to_string())?;
                 continue;
             }
         };
         if is_cancelled(&cancellation) {
             return Ok(JobStatus::Cancelled);
         }
-
-        let parser = Arc::clone(&components);
-        let paper_for_parse = paper.clone();
-        let parsed =
-            tokio::task::spawn_blocking(move || parser.parser.parse(paper_for_parse, &pdf)).await;
-        let parsed = match parsed {
-            Ok(Ok(parsed)) => parsed,
-            Ok(Err(error)) => {
-                record_failure(
-                    &store,
-                    job_id,
-                    JobStage::Parsing,
-                    &paper.id,
-                    &error.to_string(),
-                )?;
-                continue;
-            }
-            Err(error) => {
-                record_failure(
-                    &store,
-                    job_id,
-                    JobStage::Parsing,
-                    &paper.id,
-                    &format!("parser task failed: {error}"),
-                )?;
-                continue;
-            }
-        };
         let artifact_name = format!("paper-{:04}.txt", index + 1);
         save_artifact(
             &store,
@@ -719,12 +741,12 @@ fn fail_without_report(store: &SqliteJobStore, job_id: i64, reason: &str) -> Res
 
 /// Persists the Markdown/HTML/PDF report trio; a compiler failure is recorded as
 /// a stage failure instead of discarding the rendered report.
-async fn save_report_artifacts<B, D, P>(
+async fn save_report_artifacts<B>(
     store: &SqliteJobStore,
     artifacts: &FilesystemArtifactStore,
     job_id: i64,
     view: &paper_report::ResearchReport,
-    components: &Components<B, D, P>,
+    components: &Components<B>,
 ) -> Result<()> {
     let (rendered, compile_error) =
         paper_report::render_artifacts(view, &components.pdf_compiler).await;
