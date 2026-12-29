@@ -260,7 +260,7 @@ th { background: #eef1f6; font-weight: bold; }
 tbody tr:nth-child(even) td { background: #fafbfc; }
 td.title { font-weight: bold; }
 td.authors { font-size: 8pt; }
-td.year { text-align: center; }
+td.year { text-align: center; white-space: nowrap; overflow-wrap: normal; }
 td.kind { font-size: 8pt; }
 td.link { font-size: 8pt; }
 a { color: #1a4f9c; text-decoration: none; }
