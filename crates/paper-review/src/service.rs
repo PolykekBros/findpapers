@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 /// Note attached to a claim whose quoted evidence could not be grounded in the paper text.
-pub const UNVERIFIED_NOTE: &str = "точное цитатное подтверждение в тексте не найдено";
+pub const UNVERIFIED_NOTE: &str = "exact supporting quote was not found in the paper text";
 
 /// Relevance verdicts below this percentage are dropped during screening.
 pub const DEFAULT_MIN_RELEVANCE_PERCENT: u8 = 50;
@@ -344,7 +344,7 @@ fn repair_relevance(
 fn clean_reason(reason: String, paper: &Paper, objective: &str) -> String {
     let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
     if reason.is_empty() || (!objective.is_empty() && reason.eq_ignore_ascii_case(objective)) {
-        return format!("по аннотации: {}", truncate_one_line(&paper.summary, 200));
+        return format!("from the abstract: {}", truncate_one_line(&paper.summary, 200));
     }
     truncate_one_line(&reason, 300)
 }
@@ -534,7 +534,7 @@ fn repair_citations(
                 .map(|text| text.trim().to_string())
                 .filter(|text| !text.is_empty());
             if status != CitationStatus::Matched && uncertainty.is_none() {
-                uncertainty = Some("подтверждение не предоставлено моделью".to_string());
+                uncertainty = Some("no confirmation was provided by the model".to_string());
             }
             CitationVerification {
                 source_paper_id,

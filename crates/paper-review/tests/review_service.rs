@@ -307,7 +307,7 @@ async fn screening_applies_the_relevance_threshold_and_repairs_reasons() {
 
     // An echoed objective is replaced by something the reader can actually use.
     assert_eq!(lenient.len(), 1);
-    assert!(lenient[0].reason.starts_with("по аннотации: "));
+    assert!(lenient[0].reason.starts_with("from the abstract: "));
 }
 
 #[tokio::test]

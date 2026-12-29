@@ -484,7 +484,7 @@ where
                 .map(|paper| RelevanceAssessment {
                     paper_id: paper.id.clone(),
                     relevance_percent: 100,
-                    reason: "ранжирование провайдера: оценка релевантности не удалась".to_string(),
+                    reason: "provider ranking: relevance screening failed".to_string(),
                 })
                 .collect()
         }
@@ -495,7 +495,7 @@ where
             job_id,
             JobStage::Screening,
             "screening",
-            "ни одна найденная работа не показалась релевантной запросу",
+            "no retrieved paper was judged relevant to the request",
         )?;
         return Ok(JobStatus::Failed);
     }
@@ -661,7 +661,7 @@ where
             .failures
             .first()
             .map(|failure| format!("{}: {}", failure.target, failure.message))
-            .unwrap_or_else(|| "модель не вернула ни одного обзора".to_string());
+            .unwrap_or_else(|| "the model returned no paper reviews".to_string());
         return fail_without_report(&store, job_id, &detail);
     }
     if is_cancelled(&cancellation) {
@@ -684,7 +684,7 @@ where
         &store,
         job_id,
         JobStage::Reporting,
-        "Rendering the Russian report table and compiling the PDF",
+        "Rendering the report table and compiling the PDF",
     )?;
     let view =
         paper_report::build_report(&brief, &report, &parsed_papers, paper_report::timestamp());
@@ -703,8 +703,7 @@ where
 /// The user is told what failed through the job error and events, and no report file is written,
 /// because an unreviewed table looks like a finished report while carrying no verified claims.
 fn fail_without_report(store: &SqliteJobStore, job_id: i64, reason: &str) -> Result<JobStatus> {
-    let message =
-        format!("не удалось получить модельный обзор статей — отчёт не сформирован: {reason}");
+    let message = format!("no usable model review of the papers — no report was produced: {reason}");
     store.append_event(
         job_id,
         JobEventKind::Warning,

@@ -10,13 +10,13 @@ use paper_review::ReviewReport;
 /// They match the fields of [`ReportRow`]: bibliographic identity, then the three reviewed
 /// columns (kind of work, its conditions, main results), then the link.
 pub const COLUMNS: [&str; 7] = [
-    "Название",
-    "Авторы",
-    "Год",
-    "Эксперимент/модель",
-    "Условия",
-    "Результаты",
-    "Ссылка",
+    "Title",
+    "Authors",
+    "Year",
+    "Experiment/model",
+    "Setup",
+    "Results",
+    "Link",
 ];
 
 /// One table row: a reviewed paper joined with its bibliographic metadata.
@@ -91,10 +91,10 @@ pub fn build_report(
     }
 
     let synthesis = vec![
-        section("Основные темы", &report.synthesis.themes),
-        section("Согласие между работами", &report.synthesis.agreements),
-        section("Расхождения", &report.synthesis.disagreements),
-        section("Пробелы в покрытии", &report.synthesis.coverage_gaps),
+        section("Main themes", &report.synthesis.themes),
+        section("Agreement between works", &report.synthesis.agreements),
+        section("Disagreements", &report.synthesis.disagreements),
+        section("Coverage gaps", &report.synthesis.coverage_gaps),
     ]
     .into_iter()
     .filter(|entry| !entry.claims.is_empty())
@@ -113,10 +113,7 @@ pub fn build_report(
     }
     uncertainties.extend(brief.uncertainties.iter().cloned());
     for failure in &report.failures {
-        uncertainties.push(format!(
-            "пропущено ({}): {}",
-            failure.target, failure.message
-        ));
+        uncertainties.push(format!("skipped ({}): {}", failure.target, failure.message));
     }
     dedup(&mut uncertainties);
     let reviewed_rows = rows.len();
@@ -144,7 +141,7 @@ fn build_overview(report: &ReviewReport, rows: usize) -> String {
         return overview;
     }
     if rows == 0 {
-        return "Ни одна работа не получила проверенного обзора, обобщать нечего.".to_string();
+        return "No work received a verified review, so there is nothing to summarize.".to_string();
     }
     let mut counts = [0usize; 5];
     for review in &report.reviews {
@@ -158,44 +155,47 @@ fn build_overview(report: &ReviewReport, rows: usize) -> String {
         counts[index] += 1;
     }
     let kinds = [
+        (counts[0], "experimental work", "experimental works"),
         (
-            counts[0],
-            "экспериментальная работа",
-            "экспериментальных работ",
+            counts[1],
+            "computational model",
+            "computational models",
         ),
-        (counts[1], "вычислительная модель", "вычислительных моделей"),
-        (counts[2], "математическая модель", "математических моделей"),
+        (
+            counts[2],
+            "mathematical model",
+            "mathematical models",
+        ),
         (
             counts[3],
-            "работа «эксперимент и модель»",
-            "работ «эксперимент и модель»",
+            "combined experiment-and-model work",
+            "combined experiment-and-model works",
         ),
         (
             counts[4],
-            "работа без явно указанного типа",
-            "работ без явно указанного типа",
+            "work with no stated study type",
+            "works with no stated study type",
         ),
     ];
     let listed = kinds
         .iter()
         .filter(|(count, _, _)| *count > 0)
-        .map(|(count, one, many)| format!("{count} {}", plural(*count, one, many)))
+        .map(|(count, one, many)| {
+            format!("{count} {}", if *count == 1 { one } else { many })
+        })
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "Просмотрено {total_reviewed}: {listed}. По ним проверено {links} библиографических связей. Модель не сформулировала итоговый абзац, поэтому вывод собран из структурированных полей обзора.",
-        total_reviewed = plural(rows, "одна работа", "работ"),
+        "Reviewed {total_reviewed}: {listed}. {links} bibliographic links were checked against \
+         them. The model did not write a closing paragraph, so this summary is assembled from \
+         the structured review fields.",
+        total_reviewed = if rows == 1 {
+            "one work".to_string()
+        } else {
+            format!("{rows} works")
+        },
         links = report.citations.len(),
     )
-}
-
-/// Picks the Russian form that agrees with a numeral.
-fn plural<'a>(count: usize, one: &'a str, many: &'a str) -> &'a str {
-    if count % 10 == 1 && count % 100 != 11 {
-        one
-    } else {
-        many
-    }
 }
 
 /// Renders the Markdown/HTML/PDF trio for any already-built view model.
@@ -244,10 +244,10 @@ fn build_row(review: &PaperReview, paper: &ParsedPaper) -> ReportRow {
     }
 }
 
-/// The «Эксперимент/модель» cell: only the kind of work, plus caveats when it cannot be told.
-/// Setups and parameters belong to «Условия», outcomes to «Результаты».
+/// The "Experiment/model" cell: only the kind of work, plus caveats when it cannot be told.
+/// Setups and parameters belong to "Setup", outcomes to "Results".
 fn study_type_cell(review: &PaperReview) -> String {
-    let mut lines = vec![review.study_type.label_ru().to_string()];
+    let mut lines = vec![review.study_type.label().to_string()];
     if review.study_type == StudyType::Unclear {
         let caveats: Vec<String> = review
             .uncertainties
@@ -257,7 +257,7 @@ fn study_type_cell(review: &PaperReview) -> String {
             .take(2)
             .collect();
         if !caveats.is_empty() {
-            lines.push(format!("оговорки: {}", caveats.join("; ")));
+            lines.push(format!("caveats: {}", caveats.join("; ")));
         }
     }
     lines.join("\n")
@@ -310,9 +310,9 @@ fn format_authors(authors: &[String]) -> String {
     if names.is_empty() {
         return "—".to_string();
     }
-    if names.len() > 6 {
-        let mut shown = names[..6].join(", ");
-        shown.push_str(&format!(" и ещё {}", names.len() - 6));
+    if names.len() > 3 {
+        let mut shown = names[..3].join(", ");
+        shown.push_str(&format!(" et al. ({} more)", names.len() - 3));
         return shown;
     }
     names.join(", ")

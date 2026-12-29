@@ -22,13 +22,13 @@ const DEFAULT_PAPER_TEXT_CHARS: usize = 180_000;
 /// Characters of abstract per candidate sent to the relevance screening call.
 const SCREENING_ABSTRACT_CHARS: usize = 1_200;
 
-/// Free-text values are rendered into a Russian-language report, so the model must answer in
-/// Russian while JSON keys, paper IDs, search queries and quotes stay exactly as required.
-const RUSSIAN_OUTPUT_INSTRUCTION: &str = "Write every free-text value (objective, purpose, key \
-concepts, inclusion and exclusion criteria, uncertainties, and all claim statements) in Russian. \
-Keep JSON keys in English. Write search task queries in the language the literature is published \
-in, usually English, because they are sent to bibliographic APIs. Keep paper_id values unchanged \
-and quote evidence verbatim in the original language of the supplied source text.";
+/// Free-text values are rendered into an English-language report, so the model must answer in
+/// English while JSON keys, paper IDs, search queries and quotes stay exactly as required.
+const ENGLISH_OUTPUT_INSTRUCTION: &str = "Write every free-text value (objective, purpose, key \
+concepts, inclusion and exclusion criteria, uncertainties, reasons, and all claim statements) in \
+English. Keep JSON keys in English. Write search task queries in English because they are sent \
+to bibliographic APIs. Keep paper_id values unchanged and quote evidence verbatim in the \
+original language of the supplied source text.";
 
 #[derive(Debug, Error)]
 pub enum AgentConfigError {
@@ -167,7 +167,7 @@ impl OpenAiAgentBackend {
         validate: impl Fn(&Value) -> Option<String>,
         parse: impl Fn(&Value) -> T,
     ) -> paper_review::Result<T> {
-        let system_prompt = format!("{system_prompt} {RUSSIAN_OUTPUT_INSTRUCTION}");
+        let system_prompt = format!("{system_prompt} {ENGLISH_OUTPUT_INSTRUCTION}");
         let input = serde_json::to_string(input).map_err(|error| {
             ReviewError::Backend(format!("could not encode model input: {error}"))
         })?;
@@ -286,7 +286,16 @@ impl AgentBackend for OpenAiAgentBackend {
                  \"day\": number} or null, \"max_results\": number}], \"inclusion_criteria\": [string], \
                  \"exclusion_criteria\": [string], \"uncertainties\": [string]}. All values must be \
                  JSON strings or numbers, never nested objects. Create 3-8 concise, \
-                 searchable tasks, request 5-10 results per task, and explicitly record uncertainties.",
+                 searchable tasks, request 5-10 results per task, and explicitly record uncertainties. \
+                 Every query must combine ALL core concepts of the request (the exact material or \
+                 system, the method or treatment, and the target property when one is named); a \
+                 query about only one of them retrieves off-topic work. Use short keyword phrases, \
+                 not sentences, and include the standard spelling variants of the core material \
+                 (for example both \"alpha-Ga2O3\" and \"corundum Ga2O3\") across the task set so \
+                 niche subtopics are covered. State the core concepts as explicit inclusion_criteria \
+                 and name the near-miss topics to reject as exclusion_criteria (for example a \
+                 different phase of the same material, or the same method applied to a different \
+                 material).",
                 &serde_json::json!({ "research_request": prompt }),
                 |value| require_fields(value, &["objective", "search_tasks"]),
                 lenient::brief,
@@ -327,10 +336,17 @@ impl AgentBackend for OpenAiAgentBackend {
                  Judge only by title and abstract. Return one JSON object \
                  {\"papers\": [{\"paper_id\": string, \"relevance_percent\": number between 0 and 100, \
                  \"reason\": string}]}. Include every candidate exactly once and never invent an ID. \
-                 Score 80-100 when the paper studies the requested subject, material, method, or \
-                 system directly; 50-79 when it is a usable comparison or applies a closely related \
-                 method; 0-49 for unrelated work, generic reviews, and papers that only mention the \
-                 requested topic in passing. Keep each reason to one short sentence.",
+                 Apply the brief's inclusion and exclusion criteria strictly. Score 80-100 only \
+                 when the paper matches ALL core concepts of the objective (the exact material or \
+                 system AND the requested method or treatment). Score 50-79 only for a close, \
+                 explicitly justified comparison that still concerns the core material or system. \
+                 Score 0-49 when any core concept is missing or replaced: a different material, a \
+                 different phase or polymorph than the one requested, a different method, generic \
+                 reviews, and papers that only mention the requested topic in passing. A shared \
+                 method alone (for example the same implantation or doping technique on an \
+                 unrelated material) is not relevance. When the abstract is too vague to confirm \
+                 the core concepts, score below 50. Keep each reason to one short sentence naming \
+                 which core concepts match or are missing.",
                 &serde_json::json!({ "research_brief": brief, "candidates": catalog }),
                 |value| {
                     match value.get("papers") {
@@ -428,7 +444,7 @@ impl AgentBackend for OpenAiAgentBackend {
                  \"uncertainties\": [string]} where claim is {\"statement\": string, \"evidence\": \
                  [{\"paper_id\": string, \"quote\": string, \"section\": string or null}], \
                  \"confidence_percent\": number, \"uncertainty\": string or null}. \"overview\" is \
-                 one short Russian paragraph (2-4 plain sentences) summarising what the whole set of \
+                 one short English paragraph (2-4 plain sentences) summarising what the whole set of \
                  reviewed works says about the research brief: which question the field actually \
                  answers, what is established, and what remains open. Do not list paper titles and \
                  do not repeat the abstracts. Every statement must be a JSON string, never an \
@@ -781,7 +797,7 @@ fn select_paper_text(paper: &ParsedPaper, max_chars: usize) -> String {
     // Sections that matched no keyword keep their original order after the preferred ones.
     ordered.extend(pending);
 
-    let marker = "\n[Дальнейший текст статьи опущен из-за ограничения контекста]";
+    let marker = "\n[Remaining article text omitted due to the context budget]";
     // Keep room for the marker so the assembled text never exceeds the configured budget.
     let marker_chars = if max_chars > marker.chars().count() * 4 {
         marker.chars().count()
@@ -839,7 +855,7 @@ mod tests {
             request["messages"][0]["content"]
                 .as_str()
                 .unwrap()
-                .contains("in Russian")
+                .contains("in English")
         );
         assert!(
             request["messages"][1]["content"]
@@ -977,7 +993,7 @@ mod tests {
             ],
         );
 
-        let marker = "\n[Дальнейший текст статьи опущен из-за ограничения контекста]";
+        let marker = "\n[Remaining article text omitted due to the context budget]";
         let selected = select_paper_text(&parsed, 480);
 
         // Methods and Results fit in full; the tail of Conclusions and the Introduction are cut.

@@ -1,31 +1,31 @@
 use crate::model::{ClaimView, ResearchReport};
 
-/// Renders the Russian Markdown table artifact (`review-report.md`).
+/// Renders the English Markdown table artifact (`review-report.md`).
 pub fn render_markdown(report: &ResearchReport) -> String {
     let mut out = String::new();
-    out.push_str("# Отчёт по литературе\n\n");
-    out.push_str(&format!("**Цель:** {}\n\n", inline(&report.objective)));
+    out.push_str("# Literature report\n\n");
+    out.push_str(&format!("**Objective:** {}\n\n", inline(&report.objective)));
     if !report.generated_at.is_empty() {
         out.push_str(&format!(
-            "**Дата формирования:** {}\n\n",
+            "**Generated at:** {}\n\n",
             inline(&report.generated_at)
         ));
     }
     out.push_str(&format!(
-        "**Проверено работ в таблице:** {} · **проверено ссылок:** {} ({} не подтверждено)\n\n",
+        "**Reviewed works in the table:** {} · **checked citations:** {} ({} unconfirmed)\n\n",
         report.rows.len(),
         report.citations_total,
         report.citations_unresolved
     ));
 
     if report.rows.is_empty() {
-        out.push_str("_Не удалось получить ни одного проверенного обзора, таблица пуста._\n");
-        out.push_str("\n## Общий обзор\n\n");
+        out.push_str("_No verified review could be produced; the table is empty._\n");
+        out.push_str("\n## Overall overview\n\n");
         out.push_str(&format!("{}\n", inline(&overview_text(report))));
         return out;
     }
 
-    out.push_str("## Сводная таблица\n\n");
+    out.push_str("## Summary table\n\n");
     out.push_str("| ");
     out.push_str(&report.columns.join(" | "));
     out.push_str(" |\n|");
@@ -59,11 +59,11 @@ pub fn render_markdown(report: &ResearchReport) -> String {
         out.push_str(" |\n");
     }
 
-    out.push_str("\n## Общий обзор\n\n");
+    out.push_str("\n## Overall overview\n\n");
     out.push_str(&format!("{}\n\n", inline(&overview_text(report))));
 
     if !report.synthesis.is_empty() {
-        out.push_str("## Синтез\n\n");
+        out.push_str("## Synthesis\n\n");
         for section in &report.synthesis {
             out.push_str(&format!("### {}\n\n", section.heading));
             for claim in &section.claims {
@@ -79,7 +79,7 @@ pub fn render_markdown(report: &ResearchReport) -> String {
     }
 
     if !report.uncertainties.is_empty() {
-        out.push_str("## Общие неопределённости\n\n");
+        out.push_str("## General uncertainties\n\n");
         for text in &report.uncertainties {
             out.push_str(&format!("- {}\n", inline(text)));
         }
@@ -88,7 +88,7 @@ pub fn render_markdown(report: &ResearchReport) -> String {
 
     out.push_str("---\n\n");
     out.push_str(
-        "Утверждения опираются на цитаты из загруженных текстов; проценты — уверенность модели.\n",
+        "Claims rely on quotes from the downloaded texts; percentages are the model's confidence.\n",
     );
     out
 }
@@ -98,7 +98,9 @@ fn overview_text(report: &ResearchReport) -> String {
     let overview = report.overview.trim();
     if overview.is_empty() {
         return format!(
-            "Модель не сформулировала общий вывод; в таблице {}. Синтез ниже описывает темы,              согласия и расхождения между работами.",
+            "The model did not formulate an overall conclusion; the table lists {} reviewed \
+             works. The synthesis below describes the themes, agreements, and disagreements \
+             between them.",
             report.rows.len()
         );
     }
@@ -108,26 +110,26 @@ fn overview_text(report: &ResearchReport) -> String {
 /// Renders a standalone HTML document with print CSS for WeasyPrint.
 pub fn render_html(report: &ResearchReport) -> String {
     let mut out = String::new();
-    out.push_str("<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n");
+    out.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n");
     out.push_str("<meta charset=\"utf-8\">\n");
-    out.push_str("<title>Отчёт по литературе</title>\n");
+    out.push_str("<title>Literature report</title>\n");
     out.push_str("<style>\n");
     out.push_str(STYLE);
     out.push_str("</style>\n</head>\n<body>\n");
-    out.push_str("<h1>Отчёт по литературе</h1>\n");
+    out.push_str("<h1>Literature report</h1>\n");
     out.push_str(&format!(
-        "<p class=\"meta\"><b>Цель:</b> {}</p>\n",
+        "<p class=\"meta\"><b>Objective:</b> {}</p>\n",
         escape(&report.objective)
     ));
     if !report.generated_at.is_empty() {
         out.push_str(&format!(
-            "<p class=\"meta\"><b>Дата формирования:</b> {}</p>\n",
+            "<p class=\"meta\"><b>Generated at:</b> {}</p>\n",
             escape(&report.generated_at)
         ));
     }
     out.push_str(&format!(
-        "<p class=\"meta\"><b>Проверено работ в таблице:</b> {} · <b>проверено ссылок:</b> {} \
-         ({} не подтверждено)</p>\n",
+        "<p class=\"meta\"><b>Reviewed works in the table:</b> {} · <b>checked citations:</b> {} \
+         ({} unconfirmed)</p>\n",
         report.rows.len(),
         report.citations_total,
         report.citations_unresolved
@@ -135,9 +137,9 @@ pub fn render_html(report: &ResearchReport) -> String {
 
     if report.rows.is_empty() {
         out.push_str(
-            "<p class=\"empty\">Не удалось получить ни одного проверенного обзора, таблица пуста.</p>\n",
+            "<p class=\"empty\">No verified review could be produced; the table is empty.</p>\n",
         );
-        out.push_str("<h2>Общий обзор</h2>\n");
+        out.push_str("<h2>Overall overview</h2>\n");
         out.push_str(&format!(
             "<p class=\"overview\">{}</p>\n",
             escape(&overview_text(report))
@@ -146,7 +148,13 @@ pub fn render_html(report: &ResearchReport) -> String {
         return out;
     }
 
-    out.push_str("<h2>Сводная таблица</h2>\n<table>\n<thead><tr>");
+    out.push_str("<h2>Summary table</h2>\n<table>\n");
+    // Fixed widths: bibliographic columns stay narrow so Setup and Results get most of the page.
+    out.push_str("<colgroup>");
+    for width in COLUMN_WIDTHS {
+        out.push_str(&format!("<col style=\"width: {width}%\">"));
+    }
+    out.push_str("</colgroup>\n<thead><tr>");
     for column in report.columns {
         out.push_str(&format!("<th>{}</th>", escape(column)));
     }
@@ -154,9 +162,9 @@ pub fn render_html(report: &ResearchReport) -> String {
     for row in &report.rows {
         out.push_str("<tr>");
         out.push_str(&format!("<td class=\"title\">{}</td>", escape(&row.title)));
-        out.push_str(&format!("<td>{}</td>", escape(&row.authors)));
+        out.push_str(&format!("<td class=\"authors\">{}</td>", escape(&row.authors)));
         out.push_str(&format!("<td class=\"year\">{}</td>", escape(&row.year)));
-        out.push_str(&format!("<td>{}</td>", cell(&row.experiment)));
+        out.push_str(&format!("<td class=\"kind\">{}</td>", cell(&row.experiment)));
         out.push_str(&format!("<td>{}</td>", cell(&row.conditions)));
         out.push_str(&format!("<td>{}</td>", cell(&row.results)));
         out.push_str("<td class=\"link\">");
@@ -173,14 +181,14 @@ pub fn render_html(report: &ResearchReport) -> String {
     }
     out.push_str("</tbody>\n</table>\n");
 
-    out.push_str("<h2>Общий обзор</h2>\n");
+    out.push_str("<h2>Overall overview</h2>\n");
     out.push_str(&format!(
         "<p class=\"overview\">{}</p>\n",
         escape(&overview_text(report))
     ));
 
     if !report.synthesis.is_empty() {
-        out.push_str("<h2>Синтез</h2>\n");
+        out.push_str("<h2>Synthesis</h2>\n");
         for section in &report.synthesis {
             out.push_str(&format!("<h3>{}</h3>\n", escape(section.heading)));
             out.push_str("<ul>\n");
@@ -197,7 +205,7 @@ pub fn render_html(report: &ResearchReport) -> String {
     }
 
     if !report.uncertainties.is_empty() {
-        out.push_str("<h2>Общие неопределённости</h2>\n<ul>\n");
+        out.push_str("<h2>General uncertainties</h2>\n<ul>\n");
         for text in &report.uncertainties {
             out.push_str(&format!("<li>{}</li>\n", escape(text)));
         }
@@ -205,12 +213,17 @@ pub fn render_html(report: &ResearchReport) -> String {
     }
 
     out.push_str(
-        "<p class=\"footnote\">Утверждения опираются на цитаты из загруженных текстов; проценты \
-         — уверенность модели.</p>\n",
+        "<p class=\"footnote\">Claims rely on quotes from the downloaded texts; percentages are \
+         the model's confidence.</p>\n",
     );
     out.push_str("</body>\n</html>\n");
     out
 }
+
+/// Percentage widths of the seven table columns, in `COLUMNS` order: Title, Authors, Year,
+/// Experiment/model, Setup, Results, Link. Setup and Results carry the reviewed content and
+/// get most of the page; the bibliographic columns stay narrow.
+const COLUMN_WIDTHS: [u8; 7] = [15, 9, 4, 8, 28, 28, 8];
 
 const STYLE: &str = r#"
 @page {
@@ -246,7 +259,9 @@ th, td {
 th { background: #eef1f6; font-weight: bold; }
 tbody tr:nth-child(even) td { background: #fafbfc; }
 td.title { font-weight: bold; }
+td.authors { font-size: 8pt; }
 td.year { text-align: center; }
+td.kind { font-size: 8pt; }
 td.link { font-size: 8pt; }
 a { color: #1a4f9c; text-decoration: none; }
 ul { margin: 0 0 8pt; padding-left: 14pt; }
@@ -290,9 +305,9 @@ fn source_suffix(claim: &ClaimView) -> String {
     if claim.papers.is_empty() {
         return String::new();
     }
-    let mut text = format!(" — источники: {}", claim.papers.join(", "));
+    let mut text = format!(" — sources: {}", claim.papers.join(", "));
     if let Some(uncertainty) = &claim.uncertainty {
-        text.push_str(&format!("; неопределённость: {uncertainty}"));
+        text.push_str(&format!("; uncertainty: {uncertainty}"));
     }
     text
 }
@@ -303,10 +318,10 @@ fn html_source_suffix(claim: &ClaimView) -> String {
     }
     let mut parts = Vec::new();
     if !claim.papers.is_empty() {
-        parts.push(format!("источники: {}", escape(&claim.papers.join(", "))));
+        parts.push(format!("sources: {}", escape(&claim.papers.join(", "))));
     }
     if let Some(uncertainty) = &claim.uncertainty {
-        parts.push(format!("неопределённость: {}", escape(uncertainty)));
+        parts.push(format!("uncertainty: {}", escape(uncertainty)));
     }
     format!(" <span class=\"src\">({})</span>", parts.join("; "))
 }

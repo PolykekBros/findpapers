@@ -1,7 +1,7 @@
 //! Evidence-grounded research report rendering.
 //!
 //! The crate joins a `paper-review::ReviewReport` with the parsed `Paper`
-//! metadata it refers to and renders the result as a Russian Markdown table,
+//! metadata it refers to and renders the result as an English Markdown table,
 //! a standalone HTML document, and (optionally) a PDF compiled with WeasyPrint.
 //! PDF compilation is deliberately fallible: the Markdown/HTML artifacts always
 //! exist so a missing compiler never loses the report.

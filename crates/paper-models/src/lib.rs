@@ -235,7 +235,7 @@ pub struct EvidenceClaim {
     pub uncertainty: Option<String>,
 }
 
-/// What kind of study a paper reports, as required by the «Эксперимент/модель» column.
+/// What kind of study a paper reports, as required by the "Experiment/model" column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StudyType {
@@ -250,14 +250,14 @@ pub enum StudyType {
 }
 
 impl StudyType {
-    /// Russian label rendered in the report table.
-    pub fn label_ru(self) -> &'static str {
+    /// English label rendered in the report table.
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Experimental => "Экспериментальная работа",
-            Self::ComputationalModel => "Модель (вычислительная)",
-            Self::MathematicalModel => "Модель (математическая)",
-            Self::Both => "Эксперимент и модель",
-            Self::Unclear => "Тип работы не указан",
+            Self::Experimental => "Experimental",
+            Self::ComputationalModel => "Computational model",
+            Self::MathematicalModel => "Mathematical model",
+            Self::Both => "Experiment and model",
+            Self::Unclear => "Study type not stated",
         }
     }
 }
@@ -286,7 +286,7 @@ pub struct RelevanceAssessment {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiteratureSynthesis {
-    /// Short Russian overview of everything the reviewed corpus adds up to.
+    /// Short English overview of everything the reviewed corpus adds up to.
     #[serde(default)]
     pub overview: String,
     pub themes: Vec<EvidenceClaim>,

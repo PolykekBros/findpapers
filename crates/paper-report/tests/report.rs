@@ -128,7 +128,7 @@ fn markdown_table_uses_the_seven_required_columns() {
     assert_eq!(view.columns, COLUMNS);
     let header = markdown
         .lines()
-        .find(|line| line.starts_with("| Название"))
+        .find(|line| line.starts_with("| Title"))
         .expect("header row");
     for column in COLUMNS {
         assert!(header.contains(column), "missing column {column}");
@@ -140,7 +140,7 @@ fn markdown_table_uses_the_seven_required_columns() {
     assert!(markdown.contains("Точность выросла на 5%.<br>Отмечена стабильность"));
     // The study-kind column shows only the kind, conditions come from the conditions claims.
     assert!(
-        markdown.contains("| Модель (вычислительная) | Корпус 10k статей, обучение 30 эпох. |")
+        markdown.contains("| Computational model | Корпус 10k статей, обучение 30 эпох. |")
     );
     assert!(!markdown.contains("разделы: Methods"));
     assert!(markdown.contains("Обзор методов поиска статей"));
@@ -161,7 +161,7 @@ fn markdown_and_html_escape_cell_content() {
 }
 
 #[test]
-fn html_declares_a_complete_russian_document() {
+fn html_declares_a_complete_english_document() {
     let view = build_report(
         &brief(),
         &report(),
@@ -171,15 +171,34 @@ fn html_declares_a_complete_russian_document() {
     let html = render_html(&view);
 
     assert!(html.starts_with("<!DOCTYPE html>"));
-    assert!(html.contains("<html lang=\"ru\">"));
+    assert!(html.contains("<html lang=\"en\">"));
     assert!(html.contains("<meta charset=\"utf-8\">"));
     assert!(html.contains("size: A4 landscape"));
-    assert!(html.contains("<th>Эксперимент/модель</th>"));
-    assert!(html.contains("<th>Условия</th>"));
-    assert!(html.contains("<h2>Общий обзор</h2>"));
-    assert!(html.contains("<h2>Синтез</h2>"));
-    assert!(html.contains("проверено ссылок:</b> 1 (1 не подтверждено)"));
+    assert!(html.contains("<th>Experiment/model</th>"));
+    assert!(html.contains("<th>Setup</th>"));
+    assert!(html.contains("<h2>Overall overview</h2>"));
+    assert!(html.contains("<h2>Synthesis</h2>"));
+    assert!(html.contains("checked citations:</b> 1 (1 unconfirmed)"));
     assert!(html.trim_end().ends_with("</html>"));
+}
+
+#[test]
+fn table_gives_setup_and_results_most_of_the_width() {
+    let view = build_report(
+        &brief(),
+        &report(),
+        &[parsed_paper()],
+        "2026-01-01T00:00:00Z".into(),
+    );
+    let html = render_html(&view);
+
+    // One colgroup with seven percentage widths in COLUMNS order; Setup and Results dominate.
+    assert!(html.contains(
+        "<colgroup><col style=\"width: 15%\"><col style=\"width: 9%\"><col style=\"width: 4%\">\
+         <col style=\"width: 8%\"><col style=\"width: 28%\"><col style=\"width: 28%\">\
+         <col style=\"width: 8%\"></colgroup>"
+    ));
+    assert!(html.contains("table-layout: fixed"));
 }
 
 #[test]
@@ -187,7 +206,7 @@ fn reviews_without_metadata_are_skipped() {
     let view = build_report(&brief(), &report(), &[], String::new());
     assert!(view.is_empty());
     let markdown = render_markdown(&view);
-    assert!(markdown.contains("таблица пуста"));
+    assert!(markdown.contains("the table is empty"));
     assert!(render_html(&view).contains("class=\"empty\""));
 }
 
@@ -257,7 +276,7 @@ fn columns_come_only_from_the_structured_review() {
 
     // Nothing is guessed from section names any more: an unstated cell stays a dash, while the
     // study kind is always known from the structured field.
-    assert_eq!(view.rows[0].experiment, "Модель (вычислительная)");
+    assert_eq!(view.rows[0].experiment, "Computational model");
     assert_eq!(view.rows[0].conditions, "—");
     assert_eq!(view.rows[0].results, "—");
 }
@@ -279,7 +298,7 @@ fn unclear_study_type_reports_the_models_caveats() {
     assert!(
         view.rows[0]
             .experiment
-            .starts_with("Тип работы не указан\nоговорки:")
+            .starts_with("Study type not stated\ncaveats:")
     );
     assert!(
         view.rows[0]
@@ -303,11 +322,9 @@ fn overview_replaces_the_per_paper_abstract_section() {
         view.overview,
         "Большинство работ строят графовые модели и проверяют их на одном корпусе."
     );
-    assert!(markdown.contains("## Общий обзор"));
-    assert!(!markdown.contains("Краткие выводы по работам"));
+    assert!(markdown.contains("## Overall overview"));
     assert!(!markdown.contains("Abstract text"));
     assert!(html.contains("Большинство работ строят графовые модели"));
-    assert!(!html.contains("Краткие выводы по работам"));
 }
 
 #[test]
@@ -323,13 +340,9 @@ fn overview_falls_back_to_study_kind_counts() {
 
     assert!(
         view.overview
-            .contains("Просмотрено одна работа: 1 вычислительная модель")
+            .contains("Reviewed one work: 1 computational model")
     );
-    assert!(
-        view.overview
-            .contains("проверено 1 библиографических связей")
-            || view.overview.contains("По ним проверено 1")
-    );
+    assert!(view.overview.contains("1 bibliographic links were checked"));
 }
 
 #[test]

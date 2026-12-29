@@ -135,7 +135,7 @@ fn backend() -> MockAgentBackend {
     MockAgentBackend::new(
         brief(),
         LiteratureSynthesis {
-            overview: "Одна фикстурная работа, обобщать нечего.".to_string(),
+            overview: "A single fixture work; there is nothing to generalize.".to_string(),
             themes: Vec::new(),
             agreements: Vec::new(),
             disagreements: Vec::new(),
@@ -154,14 +154,14 @@ fn backend() -> MockAgentBackend {
         },
         study_type: StudyType::Experimental,
         conditions: vec![EvidenceClaim {
-            statement: "Измерения при комнатной температуре.".to_string(),
+            statement: "Measurements at room temperature.".to_string(),
             evidence: vec![evidence.clone()],
             confidence_percent: 90,
             uncertainty: None,
         }],
         methods: Vec::new(),
         findings: vec![EvidenceClaim {
-            statement: "Признак воспроизводится на всех образцах.".to_string(),
+            statement: "The effect reproduces on every sample.".to_string(),
             evidence: vec![evidence.clone()],
             confidence_percent: 85,
             uncertainty: None,
@@ -245,10 +245,10 @@ async fn completes_pipeline_and_persists_report_artifacts() {
     assert!(markdown.contains("A. Author"));
     assert!(markdown.contains("2025"));
     // The reviewed columns carry the structured review content, not raw text.
-    assert!(markdown.contains("Экспериментальная работа"));
-    assert!(markdown.contains("Измерения при комнатной температуре."));
-    assert!(markdown.contains("Признак воспроизводится на всех образцах."));
-    assert!(markdown.contains("## Общий обзор"));
+    assert!(markdown.contains("Experimental"));
+    assert!(markdown.contains("Measurements at room temperature."));
+    assert!(markdown.contains("The effect reproduces on every sample."));
+    assert!(markdown.contains("## Overall overview"));
     assert!(
         record
             .artifacts
@@ -321,14 +321,14 @@ async fn review_failure_fails_the_job_without_writing_a_report() {
     // The user is told what failed, in the field clients display.
     let error = record.error.expect("failed job must carry a message");
     assert!(
-        error.contains("отчёт не сформирован"),
+        error.contains("no report was produced"),
         "unexpected error: {error}"
     );
     assert!(
         record
             .events
             .iter()
-            .any(|event| event.message.contains("отчёт не сформирован"))
+            .any(|event| event.message.contains("no report was produced"))
     );
     // The gathered material is kept, but no report file is produced.
     assert!(
@@ -386,7 +386,7 @@ async fn screening_caps_the_reviewed_papers_at_the_configured_limit() {
         agent = agent.with_review(PaperReview {
             paper_id: candidate.id.clone(),
             summary: EvidenceClaim {
-                statement: "Обзор фикстурной работы.".to_string(),
+                statement: "Review of the fixture work.".to_string(),
                 evidence: Vec::new(),
                 confidence_percent: 80,
                 uncertainty: None,
@@ -407,7 +407,7 @@ async fn screening_caps_the_reviewed_papers_at_the_configured_limit() {
             .map(|(index, candidate)| RelevanceAssessment {
                 paper_id: candidate.id.clone(),
                 relevance_percent: if index >= 3 { 90 } else { 10 },
-                reason: "релевантно фикстуре".to_string(),
+                reason: "relevant to the fixture".to_string(),
             })
             .collect(),
     );
