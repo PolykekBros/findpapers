@@ -118,7 +118,7 @@ impl<R: Requester> ArxivClient<R> {
         {
             let mut pairs = url.query_pairs_mut();
             if let Some(search_query) = search_query {
-                pairs.append_pair("search_query", search_query);
+                pairs.append_pair("search_query", &fielded_query(search_query));
             }
             if let Some(id_list) = id_list {
                 pairs.append_pair("id_list", id_list);
@@ -184,6 +184,92 @@ impl<R: Requester> PaperSearcher for ArxivClient<R> {
             .await
         })
     }
+}
+
+/// arXiv expands a bare multi-word query into `all:word1 OR all:word2 OR ...`,
+/// which retrieves papers matching any single word (for example every "ion"
+/// paper when the request was "ion implantation Ga2O3"). Plain keyword queries
+/// are therefore rewritten so every term must match: multi-word terms become
+/// quoted `all:` phrases and single words become `all:` terms, joined with AND.
+/// Queries that already use arXiv's field syntax are passed through untouched.
+fn fielded_query(query: &str) -> String {
+    let query = query.trim();
+    if query.is_empty() || uses_field_syntax(query) {
+        return query.to_string();
+    }
+    let mut terms: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in query.chars() {
+        match ch {
+            '"' => {
+                if in_quotes && !current.trim().is_empty() {
+                    terms.push(current.trim().to_string());
+                    current.clear();
+                }
+                in_quotes = !in_quotes;
+            }
+            ch if ch.is_whitespace() && !in_quotes => {
+                if !current.trim().is_empty() {
+                    terms.push(current.trim().to_string());
+                    current.clear();
+                }
+            }
+            ch => current.push(ch),
+        }
+    }
+    if !current.trim().is_empty() {
+        terms.push(current.trim().to_string());
+    }
+    terms
+        .into_iter()
+        .map(|term| {
+            if term.contains(' ') {
+                format!("all:\"{term}\"")
+            } else {
+                format!("all:{term}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+/// Whether the query already speaks arXiv's search syntax (field prefixes such
+/// as `all:`/`ti:`/`cat:`, or explicit boolean operators).
+fn uses_field_syntax(query: &str) -> bool {
+    let lower = query.to_lowercase();
+    if lower
+        .split_whitespace()
+        .any(|word| matches!(word, "and" | "or" | "andnot"))
+    {
+        return true;
+    }
+    // A field prefix is a short alphabetic run followed by ':' at a token start.
+    let bytes = query.as_bytes();
+    let mut token_start = true;
+    let mut index = 0;
+    while index < bytes.len() {
+        let ch = bytes[index];
+        if ch.is_ascii_whitespace() || ch == b'(' {
+            token_start = true;
+            index += 1;
+            continue;
+        }
+        if token_start {
+            let mut end = index;
+            while end < bytes.len() && bytes[end].is_ascii_alphabetic() {
+                end += 1;
+            }
+            if end > index && end - index <= 12 && bytes.get(end) == Some(&b':') {
+                return true;
+            }
+            token_start = false;
+            index = end.max(index + 1);
+            continue;
+        }
+        index += 1;
+    }
+    false
 }
 
 fn entry_to_paper(entry: Entry) -> Paper {

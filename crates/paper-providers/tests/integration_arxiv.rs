@@ -71,6 +71,56 @@ async fn search_by_id_uses_id_list_parameter() {
 }
 
 #[tokio::test]
+async fn plain_keyword_queries_require_every_term() {
+    let requester = MockRequester::new(FEED);
+    let client = ArxivClient::with_requester(requester.clone());
+    client
+        .search(&SearchQuery::new("ion implantation Ga2O3").max_results(5))
+        .await
+        .unwrap();
+
+    let url = &requester.urls()[0];
+    let search_query = url
+        .query_pairs()
+        .find(|(key, _)| key == "search_query")
+        .unwrap()
+        .1;
+    // A bare query would be OR-expanded by arXiv; every term must be required.
+    assert_eq!(
+        search_query,
+        "all:ion AND all:implantation AND all:Ga2O3"
+    );
+}
+
+#[tokio::test]
+async fn quoted_phrases_and_fielded_queries_are_preserved() {
+    let requester = MockRequester::new(FEED);
+    let client = ArxivClient::with_requester(requester.clone());
+    client
+        .search(&SearchQuery::new("\"ion implantation\" alpha-Ga2O3").max_results(5))
+        .await
+        .unwrap();
+    client
+        .search(&SearchQuery::new("cat:cond-mat.mtrl-sci AND all:Ga2O3").max_results(5))
+        .await
+        .unwrap();
+
+    let urls = requester.urls();
+    let query = |url: &url::Url| {
+        url.query_pairs()
+            .find(|(key, _)| key == "search_query")
+            .unwrap()
+            .1
+            .to_string()
+    };
+    assert_eq!(
+        query(&urls[0]),
+        "all:\"ion implantation\" AND all:alpha-Ga2O3"
+    );
+    assert_eq!(query(&urls[1]), "cat:cond-mat.mtrl-sci AND all:Ga2O3");
+}
+
+#[tokio::test]
 #[ignore = "live arXiv API test"]
 async fn live_search() {
     let client = ArxivClient::new();
