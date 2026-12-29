@@ -50,6 +50,25 @@ coverage are bounded to the pages scanned, not a count of all matches
 in the full bioRxiv corpus. It uses explicit date ranges because the
 documented `Nd` interval form is not currently accepted by the API.
 
+## Full-text Clients (not search providers)
+
+`paper-providers` also hosts two DOI-based clients used by the
+full-text fallback pipeline (see [server.md](server.md)):
+
+- **Unpaywall** — `UnpaywallClient::open_access_pdf_url(doi)` resolves
+  the best legal open-access PDF for a DOI. Requires a contact email
+  (`PAPERS_UNPAYWALL_EMAIL`); 100ms request interval. Closed-access
+  DOIs return `None`, not an error.
+- **Elsevier** — `ElsevierClient::fulltext_xml(doi)` fetches article
+  full text as XML through the Article Retrieval API
+  (`PAPERS_ELSEVIER_API_KEY`, optional `PAPERS_ELSEVIER_INSTTOKEN`);
+  1s request interval. Missing articles (404) return `None`; missing
+  entitlement surfaces as an API error. The XML is parsed by
+  `paper-parsing::parse_elsevier_fulltext`.
+
+These clients do not implement `PaperSearcher`; the server wires them
+into `paper-parsing::FallbackDownloader` as `FullTextSource` adapters.
+
 ## Provider Crate Boundaries
 
 The `PaperSearcher` contract lives in `paper-finder`, provider

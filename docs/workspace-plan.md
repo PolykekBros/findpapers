@@ -191,7 +191,8 @@ currently defined in the finder crate.
 - `paper-providers` depends on `paper-models` and implements traits
   declared by `paper-finder`.
 - `paper-parsing` depends on `paper-models` and owns the download and
-  parsing contracts.
+  parsing contracts, including the `FullTextSource` fallback contract
+  and Elsevier full-text XML parsing.
 - `paper-review` depends on `paper-models` and parsed-paper contracts
   from `paper-parsing`.
 - `paper-jobs` composes finder, parsing, review, report, and models.
@@ -205,6 +206,9 @@ currently defined in the finder crate.
 - `paper-agent` implements the `paper-review` backend contract.
 - `paper-server` adapts REST/SSE requests to `paper-jobs` and its
   runnable binary wires the default providers and live model backend.
+  It also adapts `paper-providers` full-text clients (Unpaywall,
+  Elsevier) to `paper-parsing::FullTextSource` and uses `paper-report`
+  for PDF compilation and `paper-models` for paper link adjustments.
 
 The finder must not depend on provider implementations. This avoids
 cycles and lets callers inject any provider. Since async traits are

@@ -51,6 +51,21 @@ pub trait PaperParser {
 return fixture content. `PdfDownloader` selects a PDF link and uses an
 injectable fetcher; `PdfParser` extracts text and structural hints.
 
+`paper-parsing` also declares a fallback contract for paywalled papers:
+
+```rust
+pub trait FullTextSource {
+    fn fetch_fulltext<'a>(&'a self, paper: &'a Paper) -> FullTextFuture<'a>;
+}
+```
+
+`FallbackDownloader` wraps a primary `PaperDownloader` plus ordered
+`FullTextSource`s; when the direct download fails or returns HTML
+instead of a PDF, each source is tried in turn. `paper-server` adapts
+the Unpaywall and Elsevier clients to this trait, and
+`paper-jobs::ResearchJobService::with_fulltext_fallbacks` wires the
+chain into the pipeline.
+
 ```rust
 use paper_parsing::{PaperDownloader, PaperParser, PdfDownloader, PdfParser};
 

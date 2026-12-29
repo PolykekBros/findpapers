@@ -184,6 +184,38 @@ controlled by environment variables:
 The runtime image installs `weasyprint` and `fonts-dejavu-core`, so PDF output
 works out of the box. An empty value for either variable is treated as unset.
 
+## Full-text fallbacks for paywalled papers
+
+A provider PDF link often points at a publisher landing or login page instead
+of an actual PDF. When the direct download fails — or returns HTML rather than
+a `%PDF` document — the pipeline tries configured full-text sources in order
+before recording a `downloading` failure:
+
+1. **Unpaywall** (free): looks up the paper's DOI and downloads the best legal
+   open-access copy (repository or publisher OA). Enabled by setting
+   `PAPERS_UNPAYWALL_EMAIL` to a real contact email, which the Unpaywall API
+   requires.
+2. **Elsevier full text** (subscription): retrieves the article XML through the
+   Elsevier Article Retrieval API and parses its sections and references
+   directly, without a PDF. Enabled by setting `PAPERS_ELSEVIER_API_KEY`.
+   Entitlement comes from the registered institution: register the key from
+   the campus network at [dev.elsevier.com](https://dev.elsevier.com/), or set
+   `PAPERS_ELSEVIER_INSTTOKEN` to an institutional token issued by Elsevier.
+   University library credentials (Shibboleth/SSO logins) cannot be replayed
+   by the server; the API key plus institutional entitlement is the supported
+   route.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PAPERS_UNPAYWALL_EMAIL` | unset (disabled) | Contact email required by the Unpaywall API; enables the open-access PDF fallback. |
+| `PAPERS_ELSEVIER_API_KEY` | unset (disabled) | Elsevier API key; enables full-text XML retrieval for entitled DOIs. |
+| `PAPERS_ELSEVIER_INSTTOKEN` | unset | Optional Elsevier institutional token for off-campus entitlement. |
+
+Sources are tried in the order above; a source that has no copy (or no
+entitlement) passes the paper to the next one. If every route fails, the
+combined reasons are recorded as a single per-paper failure and the job
+continues with the remaining papers.
+
 ## Container image and remote Podman
 
 The root `Dockerfile` builds the `paper-server` binary into a runtime

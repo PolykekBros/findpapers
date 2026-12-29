@@ -106,6 +106,11 @@ and dependency direction.
       near-miss materials/phases below the threshold, and plain arXiv
       keyword queries are rewritten to AND-joined `all:` terms instead
       of arXiv's default OR expansion.
+- [x] Recover paywalled papers through full-text fallbacks: Unpaywall
+      open-access PDF lookup (`PAPERS_UNPAYWALL_EMAIL`) and Elsevier
+      Article Retrieval XML (`PAPERS_ELSEVIER_API_KEY`, optional
+      `PAPERS_ELSEVIER_INSTTOKEN`), tried in order when the direct PDF
+      download fails or returns a login page.
 - [ ] Verify live end-to-end output against a real article set.
 
 ## Later
