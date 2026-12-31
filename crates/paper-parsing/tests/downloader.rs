@@ -93,3 +93,48 @@ async fn rejects_non_http_pdf_links() {
     assert!(matches!(error, Error::InvalidUrl(_)));
     assert!(fetcher.urls().is_empty());
 }
+
+struct FallbackFetcher {
+    urls: Arc<Mutex<Vec<Url>>>,
+}
+
+impl PdfFetcher for FallbackFetcher {
+    fn fetch<'a>(&'a self, url: &'a Url) -> PdfFetchFuture<'a> {
+        Box::pin(async move {
+            self.urls.lock().unwrap().push(url.clone());
+            if url.host_str() == Some("blocked.test") {
+                Err(Error::Download("HTTP error: 403 Forbidden".to_string()))
+            } else {
+                Ok(b"%PDF-1.7 alternate".to_vec())
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn tries_later_pdf_links_after_a_download_failure() {
+    let fetcher = FallbackFetcher {
+        urls: Arc::new(Mutex::new(Vec::new())),
+    };
+    let urls = Arc::clone(&fetcher.urls);
+    let downloader = PdfDownloader::with_fetcher(fetcher);
+    let paper = paper(vec![
+        PaperLink {
+            rel: PaperLinkRel::Pdf,
+            href: "https://blocked.test/paper.pdf".to_string(),
+            content_type: Some("application/pdf".to_string()),
+            title: None,
+        },
+        PaperLink {
+            rel: PaperLinkRel::Pdf,
+            href: "https://archive.test/paper.pdf".to_string(),
+            content_type: Some("application/pdf".to_string()),
+            title: None,
+        },
+    ]);
+
+    let bytes = downloader.download(&paper).await.unwrap();
+
+    assert_eq!(bytes, b"%PDF-1.7 alternate");
+    assert_eq!(urls.lock().unwrap().len(), 2);
+}

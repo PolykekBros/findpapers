@@ -113,20 +113,54 @@ impl<F: PdfFetcher> PdfDownloader<F> {
 impl<F: PdfFetcher> PaperDownloader for PdfDownloader<F> {
     fn download<'a>(&'a self, paper: &'a Paper) -> PdfFetchFuture<'a> {
         Box::pin(async move {
-            let link = paper
+            let links: Vec<_> = paper
                 .links
                 .iter()
-                .find(|link| link.rel == PaperLinkRel::Pdf)
-                .ok_or_else(|| Error::PdfLinkNotFound(paper.id.clone()))?;
-            let url =
-                Url::parse(&link.href).map_err(|error| Error::InvalidUrl(error.to_string()))?;
-            if !matches!(url.scheme(), "http" | "https") {
-                return Err(Error::InvalidUrl(format!(
-                    "unsupported URL scheme {}",
-                    url.scheme()
-                )));
+                .filter(|link| link.rel == PaperLinkRel::Pdf)
+                .collect();
+            if links.is_empty() {
+                return Err(Error::PdfLinkNotFound(paper.id.clone()));
             }
-            self.fetcher.fetch(&url).await
+
+            let mut errors = Vec::new();
+            let mut last_error = None;
+            let mut sole_invalid_url = None;
+            for link in &links {
+                let url = match Url::parse(&link.href) {
+                    Ok(url) if matches!(url.scheme(), "http" | "https") => url,
+                    Ok(url) => {
+                        let error =
+                            Error::InvalidUrl(format!("unsupported URL scheme {}", url.scheme()));
+                        errors.push(format!("{}: {error}", link.href));
+                        sole_invalid_url = Some(error);
+                        continue;
+                    }
+                    Err(error) => {
+                        let error = Error::InvalidUrl(error.to_string());
+                        errors.push(format!("{}: invalid URL: {error}", link.href));
+                        sole_invalid_url = Some(error);
+                        continue;
+                    }
+                };
+                match self.fetcher.fetch(&url).await {
+                    Ok(bytes) => return Ok(bytes),
+                    Err(error) => {
+                        errors.push(format!("{}: {error}", link.href));
+                        last_error = Some(error);
+                    }
+                }
+            }
+            if links.len() == 1
+                && let Some(error) = last_error
+            {
+                return Err(error);
+            }
+            if links.len() == 1
+                && let Some(error) = sole_invalid_url
+            {
+                return Err(error);
+            }
+            Err(Error::Download(errors.join("; ")))
         })
     }
 }
